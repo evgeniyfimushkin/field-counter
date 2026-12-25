@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -19,12 +20,41 @@ class OrbitPage extends StatefulWidget {
   State<OrbitPage> createState() => _OrbitPageState();
 }
 
-class _OrbitPageState extends State<OrbitPage> {
+class _OrbitPageState extends State<OrbitPage>
+    with SingleTickerProviderStateMixin {
   Store get store => widget.store;
   Exercise get x => widget.exercise;
   String t(String ru, String en) => store.english ? en : ru;
-  bool expanded = false;
-  double drag = 0;
+  late final sheet = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 260),
+  );
+  bool get expanded => sheet.value >= .5;
+  double startExtent = 0;
+
+  void settle(bool open) {
+    final target = open ? 1.0 : 0.0;
+    final distance = (target - sheet.value).abs();
+    sheet.animateTo(
+      target,
+      duration: Duration(milliseconds: (110 + 150 * distance).round()),
+      curve: Curves.easeOutCubic,
+    );
+  }
+
+  void finishDrag(double velocity, double travel) {
+    final moved = (sheet.value - startExtent) * travel;
+    final bool open;
+    if (velocity.abs() > 550) {
+      open = velocity < 0;
+    } else if (moved.abs() > math.min(72, travel * .35)) {
+      open = moved > 0;
+    } else {
+      open = expanded;
+    }
+    settle(open);
+  }
+
   late final String day;
   late final Timer timer;
 
@@ -44,6 +74,7 @@ class _OrbitPageState extends State<OrbitPage> {
   @override
   void dispose() {
     timer.cancel();
+    sheet.dispose();
     super.dispose();
   }
 
@@ -74,7 +105,11 @@ class _OrbitPageState extends State<OrbitPage> {
     if (text == null || !mounted) return;
     x.description = text.trim();
     store.changed();
-    setState(() => expanded = x.description.isNotEmpty);
+    if (x.description.isEmpty) {
+      sheet.value = 0;
+    } else {
+      settle(true);
+    }
   }
 
   Widget heading() => Padding(
@@ -183,20 +218,32 @@ class _OrbitPageState extends State<OrbitPage> {
     );
   }
 
-  Widget description() {
+  Widget description(double travel, double previewHeight) {
     final empty = x.description.isEmpty;
-    void toggle() => setState(() => expanded = !expanded);
+    void toggle() => settle(!expanded);
     final handle = GestureDetector(
       behavior: HitTestBehavior.opaque,
-      onVerticalDragStart: (_) => drag = 0,
-      onVerticalDragUpdate: (d) => drag += d.delta.dy,
-      onVerticalDragEnd: (_) {
-        if (!empty && drag.abs() > 14) setState(() => expanded = drag < 0);
-      },
+      dragStartBehavior: DragStartBehavior.down,
+      onVerticalDragStart: empty
+          ? null
+          : (_) {
+              sheet.stop();
+              startExtent = sheet.value;
+            },
+      onVerticalDragUpdate: empty
+          ? null
+          : (d) {
+              sheet.value -= d.delta.dy / travel;
+            },
+      onVerticalDragEnd: empty
+          ? null
+          : (d) => finishDrag(d.primaryVelocity ?? 0, travel),
+      onVerticalDragCancel: empty ? null : () => settle(expanded),
       onTap: empty ? edit : toggle,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
         child: Column(
+          mainAxisSize: MainAxisSize.min,
           children: [
             if (!empty)
               Container(
@@ -215,42 +262,23 @@ class _OrbitPageState extends State<OrbitPage> {
                     empty
                         ? t('Добавить описание', 'Add description')
                         : t('Описание', 'Description'),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
                       fontSize: 16,
                       fontWeight: FontWeight.w600,
                     ),
                   ),
                 ),
-                Icon(
-                  empty
-                      ? Icons.add
-                      : expanded
-                      ? Icons.keyboard_arrow_down
-                      : Icons.keyboard_arrow_up,
-                  color: Theme.of(context).colorScheme.primary,
+                Transform.rotate(
+                  angle: empty ? 0 : sheet.value * math.pi,
+                  child: Icon(
+                    empty ? Icons.add : Icons.keyboard_arrow_up,
+                    color: Theme.of(context).colorScheme.primary,
+                  ),
                 ),
               ],
             ),
-            if (!empty && !expanded) ...[
-              const SizedBox(height: 6),
-              Align(
-                alignment: Alignment.centerLeft,
-                child: Text(
-                  x.description,
-                  maxLines: 3,
-                  overflow: TextOverflow.ellipsis,
-                  style: _body,
-                ),
-              ),
-              Align(
-                alignment: Alignment.centerLeft,
-                child: TextButton(
-                  style: TextButton.styleFrom(padding: EdgeInsets.zero),
-                  onPressed: toggle,
-                  child: Text(t('Читать полностью', 'Read more')),
-                ),
-              ),
-            ],
           ],
         ),
       ),
@@ -260,26 +288,124 @@ class _OrbitPageState extends State<OrbitPage> {
         color: _panel,
         borderRadius: BorderRadius.vertical(top: Radius.circular(23)),
       ),
-      child: expanded
-          ? Column(
-              children: [
-                handle,
-                Expanded(
-                  child: Scrollbar(
-                    child: SingleChildScrollView(
-                      padding: const EdgeInsets.fromLTRB(20, 6, 20, 20),
-                      child: SizedBox(
-                        width: double.infinity,
-                        child: SelectableText(x.description, style: _body),
+      child: Column(
+        children: [
+          handle,
+          if (!empty)
+            Expanded(
+              child: sheet.value == 0
+                  ? GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: toggle,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 20),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Expanded(
+                              child: ClipRect(
+                                child: Text(
+                                  x.description,
+                                  maxLines: 3,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: _body,
+                                ),
+                              ),
+                            ),
+                            if (previewHeight >= 145)
+                              Align(
+                                alignment: Alignment.centerLeft,
+                                child: TextButton(
+                                  style: TextButton.styleFrom(
+                                    padding: EdgeInsets.zero,
+                                  ),
+                                  onPressed: toggle,
+                                  child: Text(
+                                    t('Читать полностью', 'Read more'),
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    )
+                  : Scrollbar(
+                      child: SingleChildScrollView(
+                        padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+                        child: SizedBox(
+                          width: double.infinity,
+                          child: SelectableText(x.description, style: _body),
+                        ),
                       ),
                     ),
-                  ),
-                ),
-              ],
-            )
-          : handle,
+            ),
+        ],
+      ),
     );
   }
+
+  Widget orbit(int count, int goal, Color color) => LayoutBuilder(
+    builder: (context, c) {
+      final scale = MediaQuery.textScalerOf(context).scale(16) / 16;
+      final compact = c.maxHeight < 420 * scale;
+      return Column(
+        children: [
+          if (!compact) heading(),
+          Expanded(
+            child: LayoutBuilder(
+              builder: (context, room) {
+                // Keep the dial stationary underneath the moving sheet.
+                final height = room.maxHeight;
+                final header = 34.0 + math.max(24.0, 25 * scale);
+                final preview = x.description.isEmpty
+                    ? header
+                    : math.max(
+                        header,
+                        math.min(62 + 79 * scale + 48, height * .48),
+                      );
+                final travel = math.max(1.0, height - preview);
+                final dial = meter(count, goal, color);
+                return Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    Positioned(
+                      top: 0,
+                      left: 0,
+                      right: 0,
+                      height: travel,
+                      child: ExcludeSemantics(
+                        excluding: expanded,
+                        child: compact
+                            ? ListView(
+                                primary: false,
+                                padding: EdgeInsets.zero,
+                                children: [
+                                  heading(),
+                                  SizedBox(
+                                    height: math.max(164, travel - 110),
+                                    child: dial,
+                                  ),
+                                ],
+                              )
+                            : dial,
+                      ),
+                    ),
+                    Positioned(
+                      left: 0,
+                      right: 0,
+                      bottom: 0,
+                      top: travel * (1 - sheet.value),
+                      child: description(travel, preview),
+                    ),
+                  ],
+                );
+              },
+            ),
+          ),
+        ],
+      );
+    },
+  );
 
   Widget controls(int count, Color color) {
     final today = x.history[day] ?? 0;
@@ -392,46 +518,14 @@ class _OrbitPageState extends State<OrbitPage> {
           ],
         ),
         body: SafeArea(
-          child: Column(
-            children: [
-              Expanded(
-                child: LayoutBuilder(
-                  builder: (context, c) {
-                    final compact =
-                        c.maxHeight <
-                        440 * MediaQuery.textScalerOf(context).scale(1);
-                    if (expanded) {
-                      return Column(
-                        children: [
-                          if (!compact) heading(),
-                          Expanded(child: description()),
-                        ],
-                      );
-                    }
-                    if (compact) {
-                      return ListView(
-                        children: [
-                          heading(),
-                          SizedBox(
-                            height: 205,
-                            child: meter(count, goal, color),
-                          ),
-                          description(),
-                        ],
-                      );
-                    }
-                    return Column(
-                      children: [
-                        heading(),
-                        Expanded(child: meter(count, goal, color)),
-                        description(),
-                      ],
-                    );
-                  },
-                ),
-              ),
-              controls(count, color),
-            ],
+          child: AnimatedBuilder(
+            animation: sheet,
+            builder: (_, child) => Column(
+              children: [
+                Expanded(child: orbit(count, goal, color)),
+                controls(count, color),
+              ],
+            ),
           ),
         ),
       );
