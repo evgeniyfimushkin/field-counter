@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "folder": "Практика общения",
+  "exercises": [
+    {"title": "Поздороваться", "defaultGoal": 10},
+    {"title": "Задать открытый вопрос", "defaultGoal": 5},
+    {"title": "Сделать комплимент", "defaultGoal": 3}
+  ]
+}

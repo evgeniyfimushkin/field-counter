@@ -1,0 +1,118 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:field_counter/exchange.dart';
+import 'package:field_counter/model.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  Store create() => Store(clock: () => DateTime(2026, 1, 15));
+  String fixture(String name) =>
+      File('examples/field-counter-$name.json').readAsStringSync();
+  String pack(String value) =>
+      '{"schemaVersion":1,"folder":"A","exercises":[$value]}';
+  const exercise = '{"title":"X","defaultGoal":3}';
+
+  for (final name in ['example', 'library', 'pack', 'progress']) {
+    test('v1 fixture $name round trips and imports only once', () {
+      final s = create();
+      final raw = fixture(name);
+      importLibrary(s, raw);
+      expect(s.active(), isEmpty);
+      final output = exportLibrary(s, progress: true);
+      importLibrary(s, raw);
+      expect(exportLibrary(s, progress: true), output);
+      final dest = create();
+      importLibrary(dest, output);
+      expect(exportLibrary(dest, progress: true), output);
+    });
+  }
+  test('legacy name bindings survive local edits and backup restore', () {
+    final s = create();
+    importLibrary(s, pack(exercise));
+    expect(s.exercises.single.totalGoal, 3);
+    s.folders.single.name = 'New';
+    s.exercises.single.title = 'Changed';
+    final dest = Store.fromJson(s.toJson());
+    importLibrary(dest, pack(exercise));
+    expect(dest.exercises.single.title, 'Changed');
+    expect(dest.folders.single.name, 'New');
+  });
+  test('collection retains author, tags, chapter and optional metadata', () {
+    final s = create();
+    importLibrary(s, '''{"schemaVersion":1,"collection":{"id":"a","title":"Book","author":"A","chapters":[
+      {"title":"First","exercises":[{"title":"X","tags":["tag"],"defaultGoal":5,"difficulty":2}]},
+      {"title":"Second","exercises":[{"title":"Y","defaultGoal":4}]}
+    ]}}''');
+    final out = jsonDecode(exportLibrary(s, folderId: 'a', progress: false));
+    expect(out['author'], 'A');
+    expect(out['exercises'][0]['tags'], ['tag', 'First']);
+    expect(out['exercises'][0]['difficulty'], 2);
+    expect(out['exercises'][1]['tags'], ['Second']);
+  });
+  test('merge only absent dates, preserve local goals and linked counts', () {
+    final s = create();
+    final f = s.addFolder('A');
+    final x = s.addExercise(f.id, 'X', 3, 10);
+    final y = s.addExercise(f.id, 'Y', 3, 10);
+    s.setLinks(x.id, [y.id]);
+    s.setCount(x.id, '2026-01-10', 28);
+    final raw = pack(
+      '{"title":"X","defaultGoal":6,"history":{"2026-01-10":29,"2026-01-11":10}}',
+    );
+    expect(importLibrary(s, raw), contains('конфликтов: 1'));
+    expect(s.exercise(x.id).total, 38);
+    expect(s.exercise(y.id).total, 0);
+    expect(s.exercise(x.id).goal, 3);
+    importLibrary(s, raw);
+    expect(s.exercise(x.id).total, 38);
+  });
+  test('conflicting IDs and deleted entries do not silently merge', () {
+    final s = create();
+    importLibrary(s, pack(exercise));
+    final conflict = pack(
+      '{"title":"X","defaultGoal":3,"id":"another","history":{"2026-01-12":2}}',
+    );
+    expect(importLibrary(s, conflict), contains('конфликтов: 1'));
+    expect(s.exercises.single.total, 0);
+    s.trash(s.exercises.single.id);
+    expect(importLibrary(s, pack(exercise)), contains('корзины'));
+    expect(s.exercises.single.deleted, isTrue);
+  });
+  test('export excludes private information, trashed counters and optional history', () {
+    final s = create();
+    final f = s.addFolder('A');
+    final x = s.addExercise(f.id, 'X', 3, 10);
+    s.step(x.id, 1);
+    s.comments[s.today] = ['private', 'memo'];
+    s.trash(s.addExercise(f.id, 'Hidden', 3, 10).id);
+    final raw = exportLibrary(s, folderId: f.id, progress: false);
+    for (final key in ['private', 'Hidden', 'history', 'events', 'comments']) {
+      expect(raw, isNot(contains(key)));
+    }
+    importLibrary(s, raw);
+    expect(s.exercise(x.id).total, 1);
+  });
+  test('invalid documents leave all data intact', () {
+    final s = create();
+    s.addFolder('existing');
+    final before = jsonEncode(s);
+    for (final bad in [
+      '{"schemaVersion":2,"folders":[]}',
+      pack('$exercise,$exercise'),
+      pack('{"title":"X","defaultGoal":1,"defaultGoal":2}'),
+      pack('{"title":"X","type":"unknown","defaultGoal":1}'),
+      pack('{"title":"X","defaultGoal":0}'),
+      pack('{"title":"X","defaultGoal":3,"history":{"2026-01-16":1}}'),
+      pack(
+        '{"title":"X","defaultGoal":3,"history":{"2026-01-01":9007199254740991,"2026-01-02":1}}',
+      ),
+      '{"schemaVersion":1,"folders":[{"folder":"valid","exercises":[]},{"folder":"bad","exercises":[{"title":"x","defaultGoal":5,"history":{"2024-02-30":1}}]}]}',
+      '{"schemaVersion":1,"folder":"A","exercises":[null]}',
+      jsonEncode(s),
+    ]) {
+      expect(() => importLibrary(s, bad), throwsFormatException, reason: bad);
+      expect(jsonEncode(s), before);
+    }
+  });
+}

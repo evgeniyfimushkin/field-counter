@@ -1,0 +1,46 @@
+{
+  "schemaVersion": 1,
+  "folders": [
+    {
+      "folder": "Практика · Пример",
+      "folderId": "practice.book-01",
+      "exercises": [
+        {
+          "id": "practice.approaches",
+          "title": "Подходы",
+          "defaultGoal": 25,
+          "totalGoal": 250,
+          "history": {
+            "2026-01-10": 28,
+            "2026-01-11": 10
+          },
+          "weeklyGoal": 100
+        },
+        {
+          "id": "practice.contacts",
+          "title": "Обмен контактами",
+          "defaultGoal": 5,
+          "totalGoal": 50,
+          "history": {
+            "2026-01-10": 3
+          }
+        }
+      ]
+    },
+    {
+      "folder": "Разговор · Пример",
+      "folderId": "practice.basic",
+      "exercises": [
+        {
+          "id": "practice.talk",
+          "title": "Начать разговор",
+          "defaultGoal": 8,
+          "totalGoal": 60,
+          "history": {
+            "2026-01-11": 6
+          }
+        }
+      ]
+    }
+  ]
+}

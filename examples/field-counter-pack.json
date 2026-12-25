@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "folder": "Практика · Пример",
+  "folderId": "practice.book-01",
+  "exercises": [
+    {
+      "id": "practice.approaches",
+      "title": "Подходы",
+      "defaultGoal": 25,
+      "totalGoal": 250,
+      "weeklyGoal": 100
+    },
+    {
+      "id": "practice.contacts",
+      "title": "Обмен контактами",
+      "defaultGoal": 5,
+      "totalGoal": 50
+    }
+  ]
+}
