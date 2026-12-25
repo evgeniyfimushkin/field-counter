@@ -29,6 +29,45 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  testWidgets('Orbit actions confirm reset and removal, edit in place', (
+    tester,
+  ) async {
+    await start(tester, const Size(360, 780));
+    Future<void> tap(Finder f) async {
+      await tester.tap(f);
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> choose(String label) async {
+      await tap(find.byTooltip('Действия'));
+      await tap(find.text(label));
+    }
+
+    await choose('Редактировать');
+    await tester.enterText(find.byType(TextFormField).first, 'Новое');
+    await tester.enterText(find.byType(TextFormField).at(1), '35');
+    await tap(find.text('Сохранить'));
+    expect(find.text('Новое'), findsOneWidget);
+    expect(exercise.totalGoal, 35);
+    await choose('Сбросить до нуля');
+    await tap(find.text('Отмена'));
+    expect(exercise.total, 24);
+    await choose('Сбросить до нуля');
+    await tap(find.text('Сбросить'));
+    expect(exercise.total, 0);
+    expect(store.active(), [exercise]);
+    await tap(find.text('+1'));
+    await choose('Удалить');
+    await tap(find.text('Отмена'));
+    expect(store.active(), [exercise]);
+    await choose('Удалить');
+    await tap(find.text('Удалить'));
+    expect(store.active(), isEmpty);
+    store.restore(exercise.id);
+    expect(exercise.total, 1);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets(
     'Description follows the finger before release and reverses direction',
     (tester) async {

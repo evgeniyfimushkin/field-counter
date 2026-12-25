@@ -18,6 +18,36 @@ void main() {
     d = store.addExercise(folder.id, 'D', 5, 50);
   });
 
+  test('reset clears all dates once and protects subsequent linked counts', () {
+    store
+      ..toggle(b.id)
+      ..setLinks(a.id, [b.id])
+      ..setCount(b.id, '2026-01-15', 200)
+      ..step(a.id, 1);
+    store.comments[store.today] = ['Good', 'Improve'];
+    b.description = 'Example';
+    var calls = 0;
+    store.addListener(() => calls++);
+    store.resetCounter(b.id);
+    expect(calls, 1);
+    expect(b.history, isEmpty);
+    expect(a.total, 1);
+    expect(store.active(), [b]);
+    expect(b.totalGoal, 50);
+    expect(b.description, 'Example');
+    expect(store.comments[store.today], ['Good', 'Improve']);
+    final loaded = Store.fromJson(
+      jsonDecode(jsonEncode(store)),
+      clock: () => now,
+    );
+    expect(loaded.exercise(b.id).total, 0);
+    loaded
+      ..step(b.id, 1)
+      ..step(a.id, -1);
+    expect(loaded.exercise(b.id).total, 1);
+    expect(loaded.exercise(a.id).total, 0);
+  });
+
   test('a new local day starts empty but keeps history and order', () {
     store
       ..toggle(a.id)

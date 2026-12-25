@@ -6,6 +6,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'model.dart';
+import 'item_actions.dart';
+
+enum _Command { edit, reset, trash }
 
 const _muted = Color(0xffc7baa6);
 const _panel = Color(0xff26211c);
@@ -110,6 +113,77 @@ class _OrbitPageState extends State<OrbitPage>
     } else {
       settle(true);
     }
+  }
+
+  Future<void> runCommand(_Command command) async {
+    switch (command) {
+      case _Command.edit:
+        await editItemDetails(
+          context,
+          store,
+          folderId: x.folderId,
+          exercise: x,
+        );
+        if (mounted && x.description.isEmpty) sheet.value = 0;
+      case _Command.trash:
+        if (await confirmTrash(context, store, x.title) && mounted) {
+          store.trash(x.id);
+          Navigator.pop(context);
+        }
+      case _Command.reset:
+        final ok = await showDialog<bool>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: Text(t('Сбросить счётчик?', 'Reset counter?')),
+            content: Text(
+              t(
+                '«${x.title}» — ${x.total} → 0. Повторы этого упражнения за все даты будут удалены без возможности отмены. Цель и описание сохранятся.',
+                '“${x.title}” — ${x.total} → 0. All repetitions of this exercise across all dates will be permanently cleared. The goal and description will stay.',
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: Text(t('Отмена', 'Cancel')),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(ctx, true),
+                child: Text(t('Сбросить', 'Reset')),
+              ),
+            ],
+          ),
+        );
+        if (ok == true && mounted) store.resetCounter(x.id);
+    }
+  }
+
+  Widget actions() {
+    PopupMenuItem<_Command> entry(_Command value, IconData icon, String text) =>
+        PopupMenuItem(
+          value: value,
+          enabled: value != _Command.reset || x.total > 0,
+          child: Row(
+            children: [
+              Icon(icon, size: 20),
+              const SizedBox(width: 12),
+              Flexible(child: Text(text)),
+            ],
+          ),
+        );
+    return PopupMenuButton<_Command>(
+      icon: const Icon(Icons.more_vert),
+      tooltip: t('Действия', 'Actions'),
+      onSelected: runCommand,
+      itemBuilder: (_) => [
+        entry(_Command.edit, Icons.edit_outlined, t('Редактировать', 'Edit')),
+        entry(
+          _Command.reset,
+          Icons.restart_alt,
+          t('Сбросить до нуля', 'Reset to zero'),
+        ),
+        entry(_Command.trash, Icons.delete_outline, t('Удалить', 'Delete')),
+      ],
+    );
   }
 
   Widget heading() => Padding(
@@ -270,6 +344,18 @@ class _OrbitPageState extends State<OrbitPage>
                     ),
                   ),
                 ),
+                if (!empty)
+                  IconButton(
+                    tooltip: t('Изменить описание', 'Edit description'),
+                    onPressed: edit,
+                    icon: const Icon(Icons.edit_outlined, size: 19),
+                    visualDensity: VisualDensity.compact,
+                    constraints: const BoxConstraints(
+                      minWidth: 48,
+                      minHeight: 32,
+                    ),
+                    padding: EdgeInsets.zero,
+                  ),
                 Transform.rotate(
                   angle: empty ? 0 : sheet.value * math.pi,
                   child: Icon(
@@ -356,7 +442,7 @@ class _OrbitPageState extends State<OrbitPage>
               builder: (context, room) {
                 // Keep the dial stationary underneath the moving sheet.
                 final height = room.maxHeight;
-                final header = 34.0 + math.max(24.0, 25 * scale);
+                final header = 34.0 + math.max(32.0, 25 * scale);
                 final preview = x.description.isEmpty
                     ? header
                     : math.max(
@@ -509,13 +595,7 @@ class _OrbitPageState extends State<OrbitPage>
             ),
           ),
           centerTitle: true,
-          actions: [
-            IconButton(
-              tooltip: t('Изменить описание', 'Edit description'),
-              onPressed: edit,
-              icon: const Icon(Icons.edit_outlined),
-            ),
-          ],
+          actions: [actions()],
         ),
         body: SafeArea(
           child: AnimatedBuilder(

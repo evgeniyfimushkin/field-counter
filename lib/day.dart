@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 
 import 'model.dart';
+import 'item_actions.dart';
 import 'orbit.dart';
 import 'statistics.dart';
 
@@ -147,25 +148,8 @@ class _DayState extends State<DayPage> {
     );
     if (!mounted) return;
     if (choice == 1 && s.active().contains(x)) s.toggle(x.id);
-    if (choice == 2) {
-      final ok = await showDialog<bool>(
-        context: context,
-        builder: (c) => AlertDialog(
-          title: Text(t('Переместить в корзину?', 'Move to trash?')),
-          content: Text(t('История сохранится.', 'History is kept.')),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(c),
-              child: Text(t('Отмена', 'Cancel')),
-            ),
-            TextButton(
-              onPressed: () => Navigator.pop(c, true),
-              child: Text(t('Удалить', 'Delete')),
-            ),
-          ],
-        ),
-      );
-      if (ok == true && mounted) s.trash(x.id);
+    if (choice == 2 && await confirmTrash(context, s, x.title) && mounted) {
+      s.trash(x.id);
     }
   }
 

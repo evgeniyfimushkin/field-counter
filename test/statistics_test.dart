@@ -55,6 +55,62 @@ void main() {
   }
 
   testWidgets(
+    'Trash and restore refresh results and all-time bounds in place',
+    (tester) async {
+      store.plans['2026-01-03'] = [exercise.id];
+      store.setCount(exercise.id, '2026-01-06', 1);
+      store.toggle(exercise.id);
+      store.toggle(exercise.id); // Hiding from the day keeps history.
+      await start(tester);
+      checkResult('18');
+      await tap(tester, 'Всё время');
+      checkResult('46 / 100');
+      expect(find.text('3 янв 2026 — 11 фев 2026 ▾'), findsOneWidget);
+      for (final id in [exercise.id, exercise.folderId]) {
+        store.trash(id);
+        await tester.pumpAndSettle();
+        expect(find.text(exercise.title), findsNothing);
+        expect(
+          find.text('За этот период пока нет результатов'),
+          findsOneWidget,
+        );
+        expect(find.text('31 янв 2026 — 11 фев 2026 ▾'), findsOneWidget);
+        checkCount(5);
+        store.restore(id);
+        await tester.pumpAndSettle();
+        checkResult('46 / 100');
+        expect(find.text('3 янв 2026 — 11 фев 2026 ▾'), findsOneWidget);
+      }
+    },
+  );
+
+  testWidgets(
+    'Past plans and result editor exclude exercises in trashed folders',
+    (tester) async {
+      store.plans[yesterday] = [exercise.id];
+      await start(tester);
+      await tap(tester, '11 фев 2026 ▾');
+      await tap(tester, '10');
+      await tap(tester, '10 фев 2026 ▴');
+      checkResult('11');
+      store.trash(exercise.folderId);
+      await tester.pumpAndSettle();
+      expect(find.text(exercise.title), findsNothing);
+      expect(find.text('Изменить результаты'), findsNothing);
+      store.addExercise(store.addFolder('Разминка').id, 'Наклоны', 5, 5);
+      await tester.pumpAndSettle();
+      await tap(tester, 'Изменить результаты');
+      expect(find.byType(TextFormField), findsOneWidget);
+      expect(find.text('Наклоны'), findsOneWidget);
+      expect(find.text(exercise.title), findsNothing);
+      await tap(tester, 'Отмена');
+      store.restore(exercise.folderId);
+      await tester.pumpAndSettle();
+      checkResult('11');
+    },
+  );
+
+  testWidgets(
     'Calendar stays open and filters use the same local dates as comments',
     (tester) async {
       await start(tester);

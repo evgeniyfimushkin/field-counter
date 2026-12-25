@@ -305,6 +305,22 @@ class Store extends ChangeNotifier {
     _apply(CounterEvent(now, day, id, targets, delta));
   }
 
+  /// Use the same undo boundaries as manual edits, with a single snapshot.
+  void resetCounter(String id) {
+    final x = exercise(id);
+    if (!visible(x) || x.history.isEmpty) return;
+    final now = _clock();
+    for (final entry in x.history.entries) {
+      if (entry.value > 0) {
+        events.add(
+          CounterEvent(now, entry.key, id, [id], -entry.value, edit: true),
+        );
+      }
+    }
+    x.history.clear();
+    changed();
+  }
+
   void setCount(String id, String date, int value) {
     _check(
       _date(date) && date.compareTo(today) <= 0 && _count(value),

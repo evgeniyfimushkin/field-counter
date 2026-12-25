@@ -98,7 +98,7 @@ class _StatisticsPageState extends State<StatisticsPage> {
     month = _date(to);
   }
 
-  (String, String) bounds() {
+  (String, String) bounds(List<Exercise> items) {
     final today = store.today;
     final now = _date(today);
     switch (period) {
@@ -110,10 +110,13 @@ class _StatisticsPageState extends State<StatisticsPage> {
         return (dateKey(DateTime.utc(now.year, now.month)), today);
       case _Period.all:
         var first = today;
+        final ids = items.map((x) => x.id).toSet();
         for (final dates in [
           store.comments.keys,
-          store.plans.keys,
-          for (final x in store.exercises) x.history.keys,
+          store.plans.entries
+              .where((e) => e.value.any(ids.contains))
+              .map((e) => e.key),
+          for (final x in items) x.history.keys,
         ]) {
           for (final key in dates) {
             if (key.compareTo(first) < 0) first = key;
@@ -274,12 +277,9 @@ class _StatisticsPageState extends State<StatisticsPage> {
     );
   }
 
-  Future<void> adjust(String day) async {
+  Future<void> adjust(String day, List<Exercise> items) async {
     final values = <String, int>{};
     final form = GlobalKey<FormState>();
-    final items = store.exercises
-        .where((x) => store.visible(x) || x.history.containsKey(day))
-        .toList();
     final apply = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -414,7 +414,8 @@ class _StatisticsPageState extends State<StatisticsPage> {
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: store,
     builder: (context, _) {
-      final (start, end) = bounds();
+      final items = store.exercises.where(store.visible).toList();
+      final (start, end) = bounds(items);
       final single = start == end && (period == null || period == _Period.day);
       bool inRange(String k) =>
           k.compareTo(start) >= 0 && k.compareTo(end) <= 0;
@@ -424,16 +425,13 @@ class _StatisticsPageState extends State<StatisticsPage> {
           .toSet();
       final keys = marked.where(inRange).toList()
         ..sort((a, b) => b.compareTo(a));
-      final planned = {
-        for (final e in store.plans.entries)
-          if (inRange(e.key)) ...e.value,
-      };
+      final planned = store.plans[start]?.toSet() ?? const <String>{};
       final totals = <Exercise, int>{};
-      for (final x in store.exercises) {
+      for (final x in items) {
         final n = x.history.entries
             .where((e) => inRange(e.key))
             .fold<int>(0, (n, e) => n + e.value);
-        if (n > 0 || planned.contains(x.id) || !single && store.visible(x)) {
+        if (!single || n > 0 || planned.contains(x.id)) {
           totals[x] = n;
         }
       }
@@ -512,13 +510,9 @@ class _StatisticsPageState extends State<StatisticsPage> {
               e.value,
               period == _Period.all ? e.key.totalGoal : null,
             ),
-          if (single &&
-              start != store.today &&
-              store.exercises.any(
-                (x) => store.visible(x) || x.history.containsKey(start),
-              ))
+          if (single && start != store.today && items.isNotEmpty)
             TextButton(
-              onPressed: () => adjust(start),
+              onPressed: () => adjust(start, items),
               child: Text(t('Изменить результаты', 'Edit results')),
             ),
           Material(
