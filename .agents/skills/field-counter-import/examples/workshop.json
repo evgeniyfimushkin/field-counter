@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "folderId": "workshop.observation",
+  "folder": "Практикум наблюдательности",
+  "exercises": [
+    {
+      "id": "workshop.observation.find-detail",
+      "title": "Найти новую деталь",
+      "description": "На знакомом маршруте заметь деталь, мимо которой обычно проходишь. Засчитай одну впервые замеченную деталь.",
+      "tags": ["Глава 1. Прогулка"],
+      "defaultGoal": 3,
+      "totalGoal": 30
+    },
+    {
+      "id": "workshop.observation.recall-detail",
+      "title": "Восстановить деталь по памяти",
+      "description": "По памяти опиши одну деталь и сверь описание с оригиналом. Засчитай одно совпадение.",
+      "tags": ["Глава 2. Память"],
+      "defaultGoal": 1,
+      "weeklyGoal": 5,
+      "totalGoal": 15
+    }
+  ]
+}

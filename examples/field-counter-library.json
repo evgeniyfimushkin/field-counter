@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "folder": "Утренняя разминка",
+  "exercises": [
+    {
+      "title": "Наклоны",
+      "defaultGoal": 10,
+      "totalGoal": 100
+    },
+    {
+      "title": "Выпады",
+      "defaultGoal": 5,
+      "totalGoal": 50
+    },
+    {
+      "title": "Подтягивания",
+      "defaultGoal": 3,
+      "totalGoal": 30
+    }
+  ]
+}
