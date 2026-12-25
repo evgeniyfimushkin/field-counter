@@ -510,11 +510,7 @@ class _StatisticsPageState extends State<StatisticsPage> {
             result(
               e.key,
               e.value,
-              single
-                  ? e.key.goal
-                  : period == _Period.week
-                  ? e.key.weeklyGoal
-                  : null,
+              period == _Period.all ? e.key.totalGoal : null,
             ),
           if (single &&
               start != store.today &&

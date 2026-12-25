@@ -4,8 +4,8 @@
 
 | Раздел | Граница ответственности |
 |---|---|
-| [day](specs/day/spec.md) | Выбор упражнений на день, удержание, скрытие |
-| [counters](specs/counters/spec.md) | Цели, превышение, связи и отмена |
+| [day](specs/day/spec.md) | Выбор упражнений на день, жесты списка, «Орбита» и описание |
+| [counters](specs/counters/spec.md) | Единая цель, превышение, связи и отмена |
 | [library](specs/library/spec.md) | Накопительный прогресс, переименование, корзина |
 | [statistics](specs/statistics/spec.md) | Фильтры и изменение прошлых результатов |
 | [comments](specs/comments/spec.md) | Запись и просмотр по датам |

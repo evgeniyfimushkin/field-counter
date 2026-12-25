@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 
 import 'model.dart';
+import 'orbit.dart';
 import 'statistics.dart';
 
 class DayPage extends StatefulWidget {
@@ -19,8 +20,8 @@ class _DayState extends State<DayPage> {
   int? start;
   Future<void> quick() async {
     final name = TextEditingController(),
-        daily = TextEditingController(text: '10'),
-        total = TextEditingController(text: '100');
+        description = TextEditingController(),
+        total = TextEditingController(text: '25');
     final key = GlobalKey<FormState>();
     final folder = s.folders
         .where((x) => !x.deleted && x.extra['quick'] == true)
@@ -60,9 +61,21 @@ class _DayState extends State<DayPage> {
                       ? t('Уже есть в библиотеке', 'Already in library')
                       : null,
                 ),
-                number(t('Цель на день', 'Daily goal'), daily),
+                number(t('Цель', 'Goal'), total),
                 const SizedBox(height: 16),
-                number(t('Общая цель', 'Total goal'), total),
+                TextFormField(
+                  controller: description,
+                  minLines: 2,
+                  maxLines: 5,
+                  keyboardType: TextInputType.multiline,
+                  decoration: InputDecoration(
+                    labelText: t(
+                      'Описание и примеры',
+                      'Description and examples',
+                    ),
+                    alignLabelWithHint: true,
+                  ),
+                ),
               ],
             ),
           ),
@@ -92,15 +105,16 @@ class _DayState extends State<DayPage> {
       final x = s.addExercise(
         f.id,
         name.text,
-        int.parse(daily.text),
+        int.parse(total.text),
         int.parse(total.text),
       );
+      x.description = description.text.trim();
       s.toggle(x.id);
     }
     // The route still uses its controllers until its closing animation ends.
     Future<void>.delayed(const Duration(milliseconds: 500), () {
       name.dispose();
-      daily.dispose();
+      description.dispose();
       total.dispose();
     });
   }
@@ -158,7 +172,7 @@ class _DayState extends State<DayPage> {
   @override
   Widget build(BuildContext context) {
     final items = s.active(), day = s.today;
-    final done = items.where((x) => (x.history[day] ?? 0) >= x.goal).length;
+    final done = items.where((x) => x.total >= x.totalGoal).length;
     final amber = Theme.of(context).colorScheme.primary;
     Widget action() => TextButton.icon(
       onPressed: quick,
@@ -280,8 +294,12 @@ class _DayState extends State<DayPage> {
                     ],
                   ),
                   itemBuilder: (context, i) {
-                    final x = items[i], n = x.history[day] ?? 0;
-                    final color = n >= x.goal ? const Color(0xffb6d79a) : amber;
+                    final x = items[i],
+                        n = x.total,
+                        today = x.history[day] ?? 0;
+                    final color = n >= x.totalGoal
+                        ? const Color(0xffb6d79a)
+                        : amber;
                     void step(int d) {
                       if (day != s.today) return;
                       try {
@@ -315,53 +333,76 @@ class _DayState extends State<DayPage> {
                             child: ReorderableDelayedDragStartListener(
                               index: i,
                               child: Semantics(
+                                button: true,
                                 onLongPress: () => menu(x),
-                                child: Container(
-                                  color: Colors.transparent,
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        x.title,
-                                        style: const TextStyle(
-                                          fontWeight: FontWeight.w600,
-                                          fontSize: 16,
-                                        ),
-                                      ),
-                                      const SizedBox(height: 4),
-                                      FittedBox(
-                                        fit: BoxFit.scaleDown,
-                                        child: Text.rich(
-                                          TextSpan(
-                                            text: '$n',
-                                            children: [
-                                              TextSpan(
-                                                text:
-                                                    ' / ${x.goal}${n >= x.goal ? ' ✓' : ''}',
-                                                style: const TextStyle(
-                                                  fontSize: 16,
-                                                  color: Color(0xffb6ab98),
-                                                ),
-                                              ),
-                                            ],
+                                child: GestureDetector(
+                                  behavior: HitTestBehavior.opaque,
+                                  onTap: () => Navigator.push(
+                                    context,
+                                    MaterialPageRoute<void>(
+                                      builder: (_) =>
+                                          OrbitPage(store: s, exercise: x),
+                                    ),
+                                  ),
+                                  child: Container(
+                                    color: Colors.transparent,
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          x.title,
+                                          style: const TextStyle(
+                                            fontWeight: FontWeight.w600,
+                                            fontSize: 16,
                                           ),
+                                        ),
+                                        const SizedBox(height: 4),
+                                        FittedBox(
+                                          fit: BoxFit.scaleDown,
+                                          child: Text.rich(
+                                            TextSpan(
+                                              text: '$n',
+                                              children: [
+                                                TextSpan(
+                                                  text:
+                                                      ' / ${x.totalGoal}${n >= x.totalGoal ? ' ✓' : ''}',
+                                                  style: const TextStyle(
+                                                    fontSize: 16,
+                                                    color: Color(0xffb6ab98),
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                            style: const TextStyle(
+                                              fontFamily: 'monospace',
+                                              fontSize: 30,
+                                              fontWeight: FontWeight.bold,
+                                            ),
+                                          ),
+                                        ),
+                                        const SizedBox(height: 6),
+                                        SizedBox(
+                                          height: 8,
+                                          width: double.infinity,
+                                          child: CustomPaint(
+                                            painter: _Segments(
+                                              n / x.totalGoal,
+                                              color,
+                                            ),
+                                          ),
+                                        ),
+                                        const SizedBox(height: 7),
+                                        Text(
+                                          "${t('Сегодня', 'Today')} +$today",
                                           style: const TextStyle(
                                             fontFamily: 'monospace',
-                                            fontSize: 30,
-                                            fontWeight: FontWeight.bold,
+                                            fontSize: 13,
+                                            color: Color(0xffb6ab98),
                                           ),
                                         ),
-                                      ),
-                                      const SizedBox(height: 6),
-                                      SizedBox(
-                                        height: 8,
-                                        width: double.infinity,
-                                        child: CustomPaint(
-                                          painter: _Segments(n / x.goal, color),
-                                        ),
-                                      ),
-                                    ],
+                                      ],
+                                    ),
                                   ),
                                 ),
                               ),
@@ -370,7 +411,7 @@ class _DayState extends State<DayPage> {
                           const SizedBox(width: 12),
                           IconButton.outlined(
                             tooltip: t('Убавить', 'Subtract'),
-                            onPressed: n == 0 ? null : () => step(-1),
+                            onPressed: today == 0 ? null : () => step(-1),
                             style: IconButton.styleFrom(
                               minimumSize: const Size.square(46),
                               shape: RoundedRectangleBorder(

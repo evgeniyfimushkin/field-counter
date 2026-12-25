@@ -50,6 +50,56 @@ void main() {
       expect(x.total, 100);
     },
   );
+  testWidgets(
+    'Edit a legacy exercise with one goal and a multiline description',
+    (tester) async {
+      final s = Store();
+      final folder = s.addFolder('Basic');
+      final x = s.addExercise(folder.id, 'Press', 3, 80)..weeklyGoal = 12;
+      s.setCount(x.id, s.today, 6);
+      await start(tester, s);
+      await tap(tester, 'Basic');
+      await tester.tap(find.byIcon(Icons.more_horiz));
+      await tester.pumpAndSettle();
+      await tap(tester, 'Изменить');
+      final fields = find.byType(TextFormField);
+      expect(fields, findsNWidgets(3));
+      expect(find.text('Цель'), findsOneWidget);
+      expect(find.text('80'), findsOneWidget);
+      await tester.enterText(fields.at(1), '50');
+      final details = List.filled(30, 'Пример упражнения').join('\n\n');
+      await tester.enterText(fields.last, details);
+      await tester.ensureVisible(find.text('Сохранить'));
+      await tap(tester, 'Сохранить');
+      expect(x.totalGoal, 50);
+      expect(x.goal, 50);
+      expect(x.weeklyGoal, 12);
+      expect(x.description, details);
+      expect(find.text('6 / 50'), findsOneWidget);
+    },
+  );
+
+  testWidgets('Create an exercise with a single target in English', (
+    tester,
+  ) async {
+    final s = Store()..english = true;
+    s.addFolder('Basic');
+    await start(tester, s);
+    await tap(tester, 'Basic');
+    await tap(tester, 'New exercise');
+    final fields = find.byType(TextFormField);
+    expect(fields, findsNWidgets(3));
+    expect(find.text('Goal'), findsOneWidget);
+    expect(find.text('Description and examples'), findsOneWidget);
+    await tester.enterText(fields.first, 'Squats');
+    await tester.enterText(fields.at(1), '35');
+    await tester.ensureVisible(find.text('Create and add to today'));
+    await tap(tester, 'Create and add to today');
+    expect(s.active().single.totalGoal, 35);
+    expect(s.active().single.goal, 35);
+    expect(s.active().single.weeklyGoal, isNull);
+  });
+
   testWidgets('Import text adds a folder directly and leaves today empty', (
     tester,
   ) async {

@@ -115,6 +115,7 @@ void main() {
       ..setLinks(a.id, [b.id])
       ..step(a.id, 1);
     store.comments[store.today] = ['Good', 'Improve'];
+    a.description = 'Описание упражнения.\n\nПример. ' * 350;
     a.extra['tags'] = ['practice'];
     folder.extra['author'] = 'A';
     b.weeklyGoal = 12;

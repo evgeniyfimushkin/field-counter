@@ -13,6 +13,32 @@ void main() {
       '{"schemaVersion":1,"folder":"A","exercises":[$value]}';
   const exercise = '{"title":"X","defaultGoal":3}';
 
+  test('long description and legacy goals survive both v1 export modes', () {
+    final text = List.filled(500, 'Упражнение и пример.').join('\n\n');
+    final src = create();
+    importLibrary(
+      src,
+      pack(
+        jsonEncode({
+          'title': 'A',
+          'defaultGoal': 2,
+          'totalGoal': 25,
+          'weeklyGoal': 10,
+          'description': text,
+          'history': {'2026-01-10': 15},
+        }),
+      ),
+    );
+    for (final progress in [false, true]) {
+      final dst = create();
+      importLibrary(dst, exportLibrary(src, progress: progress));
+      final x = dst.exercises.single;
+      expect(x.description, text);
+      expect(x.totalGoal, 25);
+      expect(x.total, progress ? 15 : 0);
+      expect(x.weeklyGoal, 10);
+    }
+  });
   for (final name in ['example', 'library', 'pack', 'progress']) {
     test('v1 fixture $name round trips and imports only once', () {
       final s = create();

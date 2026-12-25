@@ -37,14 +37,8 @@ class _LibraryPageState extends State<LibraryPage> {
     final original = exercise?.title ?? folder?.name;
     final name = TextEditingController(text: original);
     final desc = TextEditingController(text: exercise?.description);
-    final daily = TextEditingController(
-      text: (exercise?.goal ?? 10).toString(),
-    );
-    final overall = TextEditingController(
-      text: (exercise?.totalGoal ?? 100).toString(),
-    );
-    final weekly = TextEditingController(
-      text: exercise?.weeklyGoal?.toString(),
+    final goal = TextEditingController(
+      text: (exercise?.totalGoal ?? 25).toString(),
     );
     final form = GlobalKey<FormState>();
     final heading = group
@@ -54,22 +48,6 @@ class _LibraryPageState extends State<LibraryPage> {
         : (exercise == null
               ? t('Новое упражнение', 'New exercise')
               : t('Изменить упражнение', 'Edit exercise'));
-    Widget goal(TextEditingController c, String label) => Padding(
-      padding: const EdgeInsets.only(top: 14),
-      child: TextFormField(
-        controller: c,
-        decoration: InputDecoration(labelText: label),
-        keyboardType: TextInputType.number,
-        inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-        validator: (v) {
-          if (c == weekly && v!.isEmpty) return null;
-          final n = int.tryParse(v ?? '') ?? 0;
-          return n > 0 && n <= 2147483647
-              ? null
-              : t('От 1 до 2 147 483 647', '1 to 2,147,483,647');
-        },
-      ),
-    );
     final route = MaterialPageRoute<bool>(
       builder: (ctx) => Scaffold(
         appBar: AppBar(title: Text(heading)),
@@ -116,19 +94,33 @@ class _LibraryPageState extends State<LibraryPage> {
                   ),
                   if (!group) ...[
                     TextFormField(
+                      controller: goal,
+                      decoration: InputDecoration(labelText: t('Цель', 'Goal')),
+                      keyboardType: TextInputType.number,
+                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                      validator: (v) {
+                        final n = int.tryParse(v ?? '') ?? 0;
+                        return n > 0 && n <= 2147483647
+                            ? null
+                            : t('От 1 до 2 147 483 647', '1 to 2,147,483,647');
+                      },
+                    ),
+                    const SizedBox(height: 16),
+                    TextFormField(
                       controller: desc,
                       decoration: InputDecoration(
-                        labelText: t('Описание', 'Description'),
+                        labelText: t(
+                          'Описание и примеры',
+                          'Description and examples',
+                        ),
+                        alignLabelWithHint: true,
                       ),
-                      minLines: 2,
-                      maxLines: 8,
+                      keyboardType: TextInputType.multiline,
+                      textCapitalization: TextCapitalization.sentences,
+                      style: const TextStyle(fontSize: 17, height: 1.5),
+                      minLines: 5,
+                      maxLines: 12,
                     ),
-                    goal(daily, t('Цель на день', 'Daily goal')),
-                    goal(
-                      weekly,
-                      t('На неделю (необязательно)', 'Weekly (optional)'),
-                    ),
-                    goal(overall, t('Общая цель', 'Overall goal')),
                   ],
                   const SizedBox(height: 24),
                   FilledButton(
@@ -164,20 +156,14 @@ class _LibraryPageState extends State<LibraryPage> {
           s.changed();
         }
       } else {
+        final target = int.parse(goal.text);
         final item =
-            exercise ??
-            s.addExercise(
-              folderId!,
-              name.text,
-              int.parse(daily.text),
-              int.parse(overall.text),
-            );
+            exercise ?? s.addExercise(folderId!, name.text, target, target);
         item
           ..title = name.text.trim()
           ..description = desc.text.trim()
-          ..goal = int.parse(daily.text)
-          ..weeklyGoal = int.tryParse(weekly.text)
-          ..totalGoal = int.parse(overall.text);
+          ..goal = item.totalGoal == target ? item.goal : target
+          ..totalGoal = target;
         if (exercise == null) {
           s.toggle(item.id);
           widget.onToday();
@@ -187,7 +173,7 @@ class _LibraryPageState extends State<LibraryPage> {
       }
     }
     await route.completed;
-    for (final c in [name, desc, daily, weekly, overall]) {
+    for (final c in [name, desc, goal]) {
       c.dispose();
     }
   }

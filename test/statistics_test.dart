@@ -40,6 +40,13 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  void checkResult(String value) {
+    expect(
+      find.descendant(of: find.byType(Flexible), matching: find.text(value)),
+      findsOneWidget,
+    );
+  }
+
   void checkCount(int n) {
     expect(
       find.descendant(of: find.byType(ListTile), matching: find.text('$n')),
@@ -51,26 +58,26 @@ void main() {
     'Calendar stays open and filters use the same local dates as comments',
     (tester) async {
       await start(tester);
-      expect(find.text('18 / 25'), findsOneWidget);
+      checkResult('18');
       expect(find.text('Февраль 2026'), findsNothing);
       expect(find.text('День $today'), findsNothing);
       checkCount(1);
       await tap(tester, '11 фев 2026 ▾');
       for (final (label, total, notes) in [
-        ('Неделя', '32 / 75', 3),
+        ('Неделя', '32', 3),
         ('Месяц', '37', 4),
-        ('Всё время', '45', 5),
-        ('День', '18 / 25', 1),
+        ('Всё время', '45 / 100', 5),
+        ('День', '18', 1),
       ]) {
         await tap(tester, label);
         expect(find.text('Февраль 2026'), findsOneWidget);
-        expect(find.text(total), findsOneWidget);
+        checkResult(total);
         checkCount(notes);
       }
       await tap(tester, '11');
       await tap(tester, '10');
       expect(find.text('10 фев 2026 — 11 фев 2026 ▴'), findsOneWidget);
-      expect(find.text('29'), findsOneWidget);
+      checkResult('29');
       checkCount(2);
       await tap(tester, 'Комментарии');
       expect(find.text('День 2026-02-09'), findsNothing);
@@ -80,11 +87,11 @@ void main() {
       );
       await tap(tester, '10 фев 2026 ›');
       expect(find.text('День $today'), findsNothing);
-      expect(find.text('11 / 25'), findsOneWidget);
+      checkResult('11');
       checkCount(1);
       await tap(tester, 'День');
       expect(find.text('День $yesterday'), findsNothing);
-      expect(find.text('18 / 25'), findsOneWidget);
+      checkResult('18');
       checkCount(1);
     },
   );
@@ -137,6 +144,6 @@ void main() {
       expect(linked.history, isEmpty);
     }
     await tap(tester, 'Неделя');
-    expect(find.text('30 / 75'), findsOneWidget);
+    checkResult('30');
   });
 }
