@@ -6,8 +6,8 @@
       "folderId": "practice.book-01",
       "exercises": [
         {
-          "id": "practice.approaches",
-          "title": "Подходы",
+          "id": "practice.squats",
+          "title": "Приседания",
           "defaultGoal": 25,
           "totalGoal": 250,
           "history": {
@@ -17,8 +17,8 @@
           "weeklyGoal": 100
         },
         {
-          "id": "practice.contacts",
-          "title": "Обмен контактами",
+          "id": "practice.pushups",
+          "title": "Отжимания",
           "defaultGoal": 5,
           "totalGoal": 50,
           "history": {
@@ -28,12 +28,12 @@
       ]
     },
     {
-      "folder": "Разговор · Пример",
+      "folder": "Разминка · Пример",
       "folderId": "practice.basic",
       "exercises": [
         {
-          "id": "practice.talk",
-          "title": "Начать разговор",
+          "id": "practice.lunges",
+          "title": "Выпады",
           "defaultGoal": 8,
           "totalGoal": 60,
           "history": {

@@ -1,19 +1,19 @@
 {
   "schemaVersion": 1,
-  "folder": "Практика общения",
+  "folder": "Утренняя разминка",
   "exercises": [
     {
-      "title": "Поздороваться",
+      "title": "Наклоны",
       "defaultGoal": 10,
       "totalGoal": 100
     },
     {
-      "title": "Задать открытый вопрос",
+      "title": "Выпады",
       "defaultGoal": 5,
       "totalGoal": 50
     },
     {
-      "title": "Сделать комплимент",
+      "title": "Подтягивания",
       "defaultGoal": 3,
       "totalGoal": 30
     }

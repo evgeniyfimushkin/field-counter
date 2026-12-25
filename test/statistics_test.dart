@@ -10,7 +10,7 @@ void main() {
   setUp(() {
     store = Store(clock: () => DateTime(2026, 2, 11)); // Wednesday
     final f = store.addFolder('Практика');
-    exercise = store.addExercise(f.id, 'Разговор', 25, 100)..weeklyGoal = 75;
+    exercise = store.addExercise(f.id, 'Выпады', 25, 100)..weeklyGoal = 75;
     for (final entry in {
       '2026-01-31': 8,
       '2026-02-08': 5,

@@ -4,15 +4,15 @@
   "folderId": "practice.book-01",
   "exercises": [
     {
-      "id": "practice.approaches",
-      "title": "Подходы",
+      "id": "practice.squats",
+      "title": "Приседания",
       "defaultGoal": 25,
       "totalGoal": 250,
       "weeklyGoal": 100
     },
     {
-      "id": "practice.contacts",
-      "title": "Обмен контактами",
+      "id": "practice.pushups",
+      "title": "Отжимания",
       "defaultGoal": 5,
       "totalGoal": 50
     }
