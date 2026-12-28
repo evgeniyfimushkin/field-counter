@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'exchange.dart';
+import 'folder_path.dart';
 import 'item_actions.dart';
 import 'model.dart';
 
@@ -529,12 +530,12 @@ class _LibraryPageState extends State<LibraryPage> {
               child: Text(t('Связанные счётчики', 'Linked counters')),
             ),
           ],
-          if (exercises.any((item) => !planned.contains(item.id)))
+          if (toolbar && exercises.any((item) => !planned.contains(item.id)))
             PopupMenuItem(
               value: () => plan(true),
               child: Text(t('Добавить в день', 'Add to today')),
             ),
-          if (exercises.any((item) => planned.contains(item.id)))
+          if (toolbar && exercises.any((item) => planned.contains(item.id)))
             PopupMenuItem(
               value: () => plan(false),
               child: Text(t('Скрыть из дня', 'Hide from today')),
@@ -577,7 +578,7 @@ class _LibraryPageState extends State<LibraryPage> {
     required String id,
     required String title,
     required String caption,
-    required IconData icon,
+    bool? planned,
     required VoidCallback tap,
     double? fraction,
     String? description,
@@ -591,12 +592,30 @@ class _LibraryPageState extends State<LibraryPage> {
         clipBehavior: Clip.antiAlias,
         child: Row(
           children: [
+            if (selected == null && planned != null)
+              IconButton(
+                tooltip: planned
+                    ? t('Скрыть из дня', 'Hide from today')
+                    : t('Добавить в день', 'Add to today'),
+                icon: Icon(
+                  planned
+                      ? Icons.check_circle_outline
+                      : Icons.add_circle_outline,
+                ),
+                color: amber,
+                onPressed: () => s.toggle(id),
+              ),
             Expanded(
               child: InkWell(
                 onTap: selected == null ? tap : () => select(id),
                 onLongPress: () => select(id),
                 child: Padding(
-                  padding: const EdgeInsets.fromLTRB(14, 15, 0, 15),
+                  padding: EdgeInsets.fromLTRB(
+                    selected == null && planned != null ? 3 : 14,
+                    15,
+                    0,
+                    15,
+                  ),
                   child: Row(
                     children: [
                       if (selected != null)
@@ -606,9 +625,10 @@ class _LibraryPageState extends State<LibraryPage> {
                               : Icons.check_box_outline_blank,
                           color: amber,
                         )
-                      else
-                        Icon(icon, color: amber, size: 23),
-                      const SizedBox(width: 12),
+                      else if (planned == null)
+                        Icon(Icons.folder_outlined, color: amber, size: 23),
+                      if (selected != null || planned == null)
+                        const SizedBox(width: 12),
                       Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -637,35 +657,7 @@ class _LibraryPageState extends State<LibraryPage> {
                             ),
                             if (fraction != null) ...[
                               const SizedBox(height: 8),
-                              SizedBox(
-                                height: 6,
-                                child: LayoutBuilder(
-                                  builder: (_, c) {
-                                    final n = (c.maxWidth / 8).floor().clamp(
-                                      1,
-                                      100,
-                                    );
-                                    return Row(
-                                      children: [
-                                        for (var i = 0; i < n; i++)
-                                          Expanded(
-                                            child: Padding(
-                                              padding: const EdgeInsets.only(
-                                                right: 2,
-                                              ),
-                                              child: ColoredBox(
-                                                color: i < n * fraction
-                                                    ? color
-                                                    : const Color(0xff423a31),
-                                                child: const SizedBox.expand(),
-                                              ),
-                                            ),
-                                          ),
-                                      ],
-                                    );
-                                  },
-                                ),
-                              ),
+                              _progressBar(fraction, color),
                             ],
                           ],
                         ),
@@ -712,7 +704,6 @@ class _LibraryPageState extends State<LibraryPage> {
       id: f.id,
       title: f.name,
       caption: caption,
-      icon: Icons.folder_outlined,
       tap: () => setState(() => folderId = f.id),
       fraction: fraction,
     );
@@ -727,8 +718,13 @@ class _LibraryPageState extends State<LibraryPage> {
       caption:
           '${x.total} / ${x.totalGoal}${active ? t('  ·  В плане', '  ·  Planned') : ''}',
       fraction: (x.total / x.totalGoal).clamp(0, 1),
-      icon: active ? Icons.check_circle_outline : Icons.add_circle_outline,
-      tap: () => s.toggle(x.id),
+      planned: active,
+      tap: () => Navigator.push<void>(
+        context,
+        MaterialPageRoute(
+          builder: (_) => _ExerciseCard(store: s, exercise: x),
+        ),
+      ),
     );
   }
 
@@ -929,4 +925,133 @@ class _LibraryPageState extends State<LibraryPage> {
       );
     },
   );
+}
+
+Widget _progressBar(double fraction, Color color) => SizedBox(
+  height: 6,
+  child: LayoutBuilder(
+    builder: (_, c) {
+      final n = (c.maxWidth / 8).floor().clamp(1, 100);
+      return Row(
+        children: [
+          for (var i = 0; i < n; i++)
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.only(right: 2),
+                child: ColoredBox(
+                  color: i < n * fraction ? color : const Color(0xff423a31),
+                  child: const SizedBox.expand(),
+                ),
+              ),
+            ),
+        ],
+      );
+    },
+  ),
+);
+
+class _ExerciseCard extends StatelessWidget {
+  const _ExerciseCard({required this.store, required this.exercise});
+  final Store store;
+  final Exercise exercise;
+
+  @override
+  Widget build(BuildContext context) {
+    String t(String ru, String en) => store.english ? en : ru;
+    final x = exercise;
+    final amber = Theme.of(context).colorScheme.primary;
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(t('Упражнение', 'Exercise')),
+        actions: [
+          TextButton.icon(
+            onPressed: () => editItemDetails(
+              context,
+              store,
+              folderId: x.folderId,
+              exercise: x,
+            ),
+            icon: const Icon(Icons.edit_outlined, size: 18),
+            label: Text(t('Изменить', 'Edit')),
+          ),
+        ],
+      ),
+      body: SafeArea(
+        child: ListenableBuilder(
+          listenable: store,
+          builder: (_, child) {
+            final done = x.total >= x.totalGoal;
+            final color = done ? const Color(0xffb6d79a) : amber;
+            return ListView(
+              padding: const EdgeInsets.fromLTRB(20, 12, 20, 36),
+              children: [
+                FolderPath(store: store, folderId: x.folderId),
+                const SizedBox(height: 12),
+                Text(
+                  x.title,
+                  style: const TextStyle(
+                    fontFamily: 'serif',
+                    fontStyle: FontStyle.italic,
+                    fontSize: 30,
+                    height: 1.15,
+                  ),
+                ),
+                const SizedBox(height: 20),
+                DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: const Color(0xff231f1a),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          t('Общий прогресс', 'Overall progress'),
+                          style: const TextStyle(color: Color(0xffb6ab98)),
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          '${x.total} / ${x.totalGoal}${done ? " ✓" : ""}',
+                          style: TextStyle(
+                            fontFamily: 'monospace',
+                            fontSize: 22,
+                            color: color,
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        _progressBar(
+                          (x.total / x.totalGoal).clamp(0, 1),
+                          color,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 26),
+                Text(
+                  t('Описание и примеры', 'Description and examples'),
+                  style: TextStyle(fontWeight: FontWeight.w600, color: amber),
+                ),
+                const SizedBox(height: 10),
+                if (x.description.isEmpty)
+                  Text(
+                    t('Описания пока нет', 'No description yet'),
+                    style: const TextStyle(color: Color(0xffb6ab98)),
+                  )
+                else
+                  SelectionArea(
+                    child: Text(
+                      x.description,
+                      style: const TextStyle(fontSize: 17, height: 1.55),
+                    ),
+                  ),
+              ],
+            );
+          },
+        ),
+      ),
+    );
+  }
 }

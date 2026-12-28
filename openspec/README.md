@@ -6,7 +6,7 @@
 |---|---|
 | [day](specs/day/spec.md) | Выбор упражнений на день, жесты списка, «Орбита» и описание |
 | [counters](specs/counters/spec.md) | Единая цель, превышение, связи и отмена |
-| [library](specs/library/spec.md) | Навигация по папкам, выбор и действия с группой, прогресс и очистка корзины |
+| [library](specs/library/spec.md) | Навигация по папкам, просмотр упражнений, выбор и действия с группой, прогресс и очистка корзины |
 | [statistics](specs/statistics/spec.md) | Фильтры и изменение прошлых результатов |
 | [comments](specs/comments/spec.md) | Запись и просмотр по датам |
 | [import-export](specs/import-export/spec.md) | JSON v1, совместимость и повторный импорт |

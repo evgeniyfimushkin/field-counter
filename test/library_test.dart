@@ -30,6 +30,78 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  testWidgets('Reading and editing an exercise never changes the day', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final s = Store();
+    final root = s.addFolder('База');
+    final f = s.addFolder('Домашка', parentId: root.id);
+    final x = s.addExercise(f.id, 'Разминка', 10, 10);
+    final details = List.filled(25, 'Пример выполнения').join('\n\n');
+    x.description = details;
+    s.setCount(x.id, s.today, 4);
+    await start(tester, s);
+    await tap(tester, 'База');
+    await tap(tester, 'Домашка');
+    await tap(tester, 'Разминка');
+    expect(find.text('База › Домашка'), findsOneWidget);
+    expect(find.text('4 / 10'), findsOneWidget);
+    expect(find.byType(EditableText), findsNothing);
+    expect(find.text('Сохранить'), findsNothing);
+    expect(s.active(), isEmpty);
+    await tester.fling(find.byType(ListView), const Offset(0, -1500), 4000);
+    await tester.pumpAndSettle();
+    expect(tester.getBottomLeft(find.text(details)).dy, lessThanOrEqualTo(640));
+    await tap(tester, 'Изменить');
+    final fields = find.byType(TextFormField);
+    await tester.enterText(fields.first, 'Приседания');
+    await tester.enterText(fields.at(1), '20');
+    await tester.enterText(fields.last, 'Новый пример');
+    await tester.ensureVisible(find.text('Сохранить'));
+    await tap(tester, 'Сохранить');
+    expect(find.text('Приседания'), findsOneWidget);
+    expect(find.text('4 / 20'), findsOneWidget);
+    expect(find.text('Новый пример'), findsOneWidget);
+    expect(find.byType(EditableText), findsNothing);
+    await tap(tester, 'Изменить');
+    await tester.enterText(fields.first, 'Отмена');
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.text('Приседания'), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.text('Домашка'), findsOneWidget);
+    expect(s.active(), isEmpty);
+    expect(x.total, 4);
+  });
+
+  testWidgets('Preview from caption or description keeps planned order', (
+    tester,
+  ) async {
+    final s = Store()..english = true;
+    final f = s.addFolder('Week');
+    final x = s.addExercise(f.id, 'Squats', 10, 10)..description = 'Read this';
+    final y = s.addExercise(f.id, 'Walk', 2, 2);
+    s.toggle(y.id);
+    await start(tester, s);
+    await tap(tester, 'Week');
+    await action(tester, 'Add to today');
+    for (final label in ['Read this', '0 / 10  ·  Planned']) {
+      await tap(tester, label);
+      expect(find.text('Edit'), findsOneWidget);
+      expect(find.byType(TextFormField), findsNothing);
+      expect(s.active(), [y, x]);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+    }
+    await tester.tap(find.byTooltip('Hide from today').first);
+    await tester.pumpAndSettle();
+    expect(s.active(), [y]);
+    expect(find.text('Edit'), findsNothing);
+  });
   testWidgets('Trail includes current folder and exits on last uncheck', (
     tester,
   ) async {
@@ -231,9 +303,10 @@ void main() {
       expect(find.textContaining('50%'), findsOneWidget);
       await tap(tester, 'Basic');
       expect(find.text('100 / 25'), findsOneWidget);
-      await tap(tester, 'First');
+      await tester.tap(find.byTooltip('Добавить в день').first);
+      await tester.pumpAndSettle();
       expect(s.active(), [x]);
-      await tap(tester, 'First');
+      await action(tester, 'Скрыть из дня');
       expect(s.active(), isEmpty);
       expect(x.total, 100);
       await tap(tester, 'Все папки');
