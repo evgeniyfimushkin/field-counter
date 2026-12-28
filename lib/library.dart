@@ -65,19 +65,15 @@ class _LibraryPageState extends State<LibraryPage> {
   void select(String id) => setState(() {
     final ids = selected ??= <String>{};
     if (!ids.add(id)) ids.remove(id);
+    if (ids.isEmpty) selected = null;
   });
 
   String folderPath(String id) =>
       s.folderTrail(id).map((f) => f.name).join(' › ');
 
-  Widget trail(
-    Folder? current,
-    ValueChanged<String?> jump, {
-    bool ancestorsOnly = false,
-  }) {
+  Widget trail(Folder? current, ValueChanged<String?> jump) {
     final path = current == null ? <Folder>[] : s.folderTrail(current.id);
-    if (ancestorsOnly && path.isNotEmpty) path.removeLast();
-    // Keep nearest ancestors on screen. Older ones remain reachable by scrolling.
+    // Keep the open folder visible even when the path is wider than the screen.
     return SizedBox(
       height: 48,
       child: ListView.builder(
@@ -91,12 +87,15 @@ class _LibraryPageState extends State<LibraryPage> {
           return Row(
             children: [
               if (f != null) const Icon(Icons.chevron_right, size: 16),
-              if (!ancestorsOnly && index == 0)
+              if (index == 0)
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 6),
                   child: Text(
                     title,
-                    style: const TextStyle(fontWeight: FontWeight.w600),
+                    style: const TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 17,
+                    ),
                   ),
                 )
               else
@@ -320,13 +319,19 @@ class _LibraryPageState extends State<LibraryPage> {
     if (ok == true && mounted) s.setLinks(x.id, chosen.toList());
   }
 
-  Future<void> remove(String id, String name, bool group) async {
-    if (await confirmTrash(context, s, name, group: group) && mounted) {
-      s.trash(id);
+  Future<void> remove(Set<String> ids) async {
+    final groups = s.folders.where((f) => ids.contains(f.id));
+    final name = ids.length > 1
+        ? t('Выбрано объектов: ${ids.length}', 'Selected items: ${ids.length}')
+        : groups.firstOrNull?.name ?? s.exercise(ids.single).title;
+    if (await confirmTrash(context, s, name, group: groups.isNotEmpty) &&
+        mounted) {
+      s.trashItems(ids);
+      setState(() => selected = null);
     }
   }
 
-  Future<void> export([Folder? folder]) async {
+  Future<void> export({Folder? folder, Set<String>? ids}) async {
     final progress = await showModalBottomSheet<bool>(
       context: context,
       builder: (ctx) => SafeArea(
@@ -335,7 +340,13 @@ class _LibraryPageState extends State<LibraryPage> {
           children: [
             ListTile(
               title: Text(
-                folder?.name ?? t('Вся библиотека', 'Entire library'),
+                folder?.name ??
+                    (ids == null
+                        ? t('Вся библиотека', 'Entire library')
+                        : t(
+                            'Выбрано объектов: ${ids.length}',
+                            'Selected items: ${ids.length}',
+                          )),
               ),
               subtitle: Text(
                 t(
@@ -360,7 +371,12 @@ class _LibraryPageState extends State<LibraryPage> {
     );
     if (progress == null || !mounted) return;
     try {
-      final raw = exportLibrary(s, folderId: folder?.id, progress: progress);
+      final raw = exportLibrary(
+        s,
+        folderId: folder?.id,
+        selectedIds: ids,
+        progress: progress,
+      );
       await Clipboard.setData(ClipboardData(text: raw));
       toast(t('Скопировано', 'Copied'));
     } on FormatException catch (e) {
@@ -469,17 +485,100 @@ class _LibraryPageState extends State<LibraryPage> {
     if (message != null && mounted) toast(message);
   }
 
+  void clearSelection() => setState(() => selected = null);
+
+  Widget actions(Set<String> ids, {bool toolbar = false}) {
+    return PopupMenuButton<VoidCallback>(
+      icon: const Icon(Icons.more_horiz),
+      tooltip: t('Другие действия', 'More actions'),
+      onSelected: (run) => run(),
+      itemBuilder: (_) {
+        final exercises = s.exercises.where((x) => ids.contains(x.id)).toList();
+        final x = ids.length == 1 ? exercises.firstOrNull : null;
+        final folder = ids.length == 1 && x == null
+            ? s.folder(ids.single)
+            : null;
+        final planned = (s.plans[s.today] ?? const <String>[]).toSet();
+        void plan(bool add) {
+          s.setPlanned(exercises.map((item) => item.id).toSet(), add);
+          clearSelection();
+        }
+
+        return [
+          if (folder != null)
+            PopupMenuItem(
+              value: () {
+                clearSelection();
+                edit(folder: folder);
+              },
+              child: Text(t('Переименовать', 'Rename')),
+            ),
+          if (x != null) ...[
+            PopupMenuItem(
+              value: () {
+                clearSelection();
+                edit(exercise: x);
+              },
+              child: Text(t('Изменить', 'Edit')),
+            ),
+            PopupMenuItem(
+              value: () {
+                clearSelection();
+                links(x);
+              },
+              child: Text(t('Связанные счётчики', 'Linked counters')),
+            ),
+          ],
+          if (exercises.any((item) => !planned.contains(item.id)))
+            PopupMenuItem(
+              value: () => plan(true),
+              child: Text(t('Добавить в день', 'Add to today')),
+            ),
+          if (exercises.any((item) => planned.contains(item.id)))
+            PopupMenuItem(
+              value: () => plan(false),
+              child: Text(t('Скрыть из дня', 'Hide from today')),
+            ),
+          if (!toolbar)
+            PopupMenuItem(
+              value: () => moveItems(ids),
+              child: Text(t('Переместить', 'Move')),
+            ),
+          PopupMenuItem(
+            value: () =>
+                folder == null ? export(ids: ids) : export(folder: folder),
+            child: Text(t('Экспорт JSON', 'Export JSON')),
+          ),
+          if (x != null)
+            PopupMenuItem(
+              enabled: x.total > 0,
+              value: () async {
+                if (await confirmReset(context, s, x) && mounted) {
+                  s.resetCounter(x.id);
+                  clearSelection();
+                }
+              },
+              child: Text(t('Сбросить до нуля', 'Reset to zero')),
+            ),
+          if (!toolbar)
+            PopupMenuItem(
+              value: () => remove(ids),
+              child: Text(
+                t('Удалить', 'Delete'),
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              ),
+            ),
+        ];
+      },
+    );
+  }
+
   Widget row({
     required String id,
     required String title,
     required String caption,
     required IconData icon,
     required VoidCallback tap,
-    required VoidCallback editItem,
-    required VoidCallback deleteItem,
-    VoidCallback? exportItem,
-    VoidCallback? moveItem,
-    VoidCallback? linkItem,
     double? fraction,
     String? description,
   }) {
@@ -576,45 +675,7 @@ class _LibraryPageState extends State<LibraryPage> {
                 ),
               ),
             ),
-            if (selected == null)
-              PopupMenuButton<VoidCallback>(
-                icon: const Icon(Icons.more_horiz),
-                onSelected: (f) => f(),
-                itemBuilder: (_) => [
-                  PopupMenuItem(
-                    value: editItem,
-                    child: Text(
-                      linkItem == null
-                          ? t('Переименовать', 'Rename')
-                          : t('Изменить', 'Edit'),
-                    ),
-                  ),
-                  if (linkItem != null)
-                    PopupMenuItem(
-                      value: linkItem,
-                      child: Text(t('Связанные счётчики', 'Linked counters')),
-                    ),
-                  if (moveItem != null)
-                    PopupMenuItem(
-                      value: moveItem,
-                      child: Text(t('Переместить', 'Move')),
-                    ),
-                  if (exportItem != null)
-                    PopupMenuItem(
-                      value: exportItem,
-                      child: Text(t('Экспорт JSON', 'Export JSON')),
-                    ),
-                  PopupMenuItem(
-                    value: deleteItem,
-                    child: Text(
-                      t('Удалить', 'Delete'),
-                      style: TextStyle(
-                        color: Theme.of(context).colorScheme.error,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
+            if (selected == null) actions({id}),
           ],
         ),
       ),
@@ -653,10 +714,6 @@ class _LibraryPageState extends State<LibraryPage> {
       caption: caption,
       icon: Icons.folder_outlined,
       tap: () => setState(() => folderId = f.id),
-      editItem: () => edit(folder: f),
-      moveItem: () => moveItems({f.id}),
-      deleteItem: () => remove(f.id, f.name, true),
-      exportItem: () => export(f),
       fraction: fraction,
     );
   }
@@ -672,10 +729,6 @@ class _LibraryPageState extends State<LibraryPage> {
       fraction: (x.total / x.totalGoal).clamp(0, 1),
       icon: active ? Icons.check_circle_outline : Icons.add_circle_outline,
       tap: () => s.toggle(x.id),
-      editItem: () => edit(exercise: x),
-      deleteItem: () => remove(x.id, x.title, false),
-      linkItem: () => links(x),
-      moveItem: () => moveItems({x.id}),
     );
   }
 
@@ -713,9 +766,6 @@ class _LibraryPageState extends State<LibraryPage> {
             x.id: '${x.title} · ${folderPath(x.folderId)}',
         },
       };
-      final selectable =
-          children.containsKey(current?.id) ||
-          byFolder.containsKey(current?.id);
       final ids = selected;
       return PopScope(
         canPop: !widget.active || current == null && !bin && ids == null,
@@ -741,7 +791,6 @@ class _LibraryPageState extends State<LibraryPage> {
                         folderId = id;
                         selected = null;
                       }),
-                      ancestorsOnly: true,
                     ),
                   if (bin)
                     TextButton.icon(
@@ -749,34 +798,20 @@ class _LibraryPageState extends State<LibraryPage> {
                       icon: const Icon(Icons.chevron_left),
                       label: Text(t('Все папки', 'All folders')),
                     ),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          bin
-                              ? t('Корзина', 'Trash')
-                              : current?.name ?? t('Библиотека', 'Library'),
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontFamily: 'serif',
-                            fontStyle: FontStyle.italic,
-                            fontSize: current == null ? 35 : 28,
-                          ),
-                        ),
+                  if (current == null)
+                    Text(
+                      bin ? t('Корзина', 'Trash') : t('Библиотека', 'Library'),
+                      style: const TextStyle(
+                        fontFamily: 'serif',
+                        fontStyle: FontStyle.italic,
+                        fontSize: 35,
                       ),
-                      if (!bin && ids == null && selectable)
-                        TextButton(
-                          onPressed: () => setState(() => selected = {}),
-                          child: Text(t('Выбрать', 'Select')),
-                        ),
-                    ],
-                  ),
+                    ),
                   if (ids != null)
                     Row(
                       children: [
                         IconButton(
-                          onPressed: () => setState(() => selected = null),
+                          onPressed: clearSelection,
                           icon: const Icon(Icons.close),
                           tooltip: t('Отмена', 'Cancel'),
                         ),
@@ -788,12 +823,18 @@ class _LibraryPageState extends State<LibraryPage> {
                             ),
                           ),
                         ),
-                        TextButton(
-                          onPressed: ids.isEmpty
-                              ? null
-                              : () => moveItems({...ids}),
-                          child: Text(t('Переместить', 'Move')),
+                        IconButton(
+                          onPressed: () => moveItems({...ids}),
+                          tooltip: t('Переместить', 'Move'),
+                          icon: const Icon(Icons.drive_file_move_outline),
                         ),
+                        IconButton(
+                          onPressed: () => remove({...ids}),
+                          tooltip: t('Удалить', 'Delete'),
+                          icon: const Icon(Icons.delete_outline),
+                          color: Theme.of(context).colorScheme.error,
+                        ),
+                        actions({...ids}, toolbar: true),
                       ],
                     ),
                 ],
@@ -874,7 +915,7 @@ class _LibraryPageState extends State<LibraryPage> {
                         label: Text(t('Новое упражнение', 'New exercise')),
                       ),
                       TextButton.icon(
-                        onPressed: () => export(current),
+                        onPressed: () => export(folder: current),
                         icon: const Icon(Icons.output),
                         label: Text(t('Экспорт JSON', 'Export JSON')),
                       ),

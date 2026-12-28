@@ -1,3 +1,7 @@
+import 'dart:io';
+
+import 'update_reminder.dart';
+
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -137,6 +141,12 @@ class _HomeState extends State<Home> {
   late String day;
   late final AppLifecycleListener listener;
   late final Timer timer;
+  final reminder = UpdateReminder();
+  void onResume() {
+    checkDay();
+    if (mounted && Platform.isAndroid) reminder.check(context, widget.store);
+  }
+
   void checkDay() {
     if (mounted && day != widget.store.today) {
       setState(() => day = widget.store.today);
@@ -147,12 +157,10 @@ class _HomeState extends State<Home> {
   void initState() {
     super.initState();
     day = widget.store.today;
-    listener = AppLifecycleListener(onResume: checkDay);
+    listener = AppLifecycleListener(onResume: onResume);
     timer = Timer.periodic(const Duration(seconds: 5), (_) => checkDay());
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && widget.store.autoCheck) {
-        checkAtLaunch(context, widget.store);
-      }
+      onResume();
     });
   }
 

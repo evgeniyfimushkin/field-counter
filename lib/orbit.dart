@@ -132,29 +132,9 @@ class _OrbitPageState extends State<OrbitPage>
           Navigator.pop(context);
         }
       case _Command.reset:
-        final ok = await showDialog<bool>(
-          context: context,
-          builder: (ctx) => AlertDialog(
-            title: Text(t('Сбросить счётчик?', 'Reset counter?')),
-            content: Text(
-              t(
-                '«${x.title}» — ${x.total} → 0. Повторы этого упражнения за все даты будут удалены без возможности отмены. Цель и описание сохранятся.',
-                '“${x.title}” — ${x.total} → 0. All repetitions of this exercise across all dates will be permanently cleared. The goal and description will stay.',
-              ),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(ctx),
-                child: Text(t('Отмена', 'Cancel')),
-              ),
-              FilledButton(
-                onPressed: () => Navigator.pop(ctx, true),
-                child: Text(t('Сбросить', 'Reset')),
-              ),
-            ],
-          ),
-        );
-        if (ok == true && mounted) store.resetCounter(x.id);
+        if (await confirmReset(context, store, x) && mounted) {
+          store.resetCounter(x.id);
+        }
     }
   }
 

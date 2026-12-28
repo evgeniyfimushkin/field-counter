@@ -20,6 +20,102 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  Future<void> hold(WidgetTester tester, String title) async {
+    await tester.longPress(find.text(title));
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> action(WidgetTester tester, String title) async {
+    await tester.tap(find.byTooltip(title));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('Trail includes current folder and exits on last uncheck', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final s = Store();
+    final root = s.addFolder('База');
+    final homework = s.addFolder('Домашка', parentId: root.id);
+    s.addExercise(homework.id, 'Разминка', 10, 10);
+    await start(tester, s);
+    expect(find.text('Выбрать'), findsNothing);
+    await tap(tester, 'База');
+    await tap(tester, 'Домашка');
+    final positions = [
+      for (final title in ['Все папки', 'База', 'Домашка'])
+        tester.getCenter(find.text(title)),
+    ];
+    expect(positions[0].dx, lessThan(positions[1].dx));
+    expect(positions[1].dx, lessThan(positions[2].dx));
+    expect(positions.first.dy, closeTo(positions.last.dy, 3));
+    expect(positions.last.dx, lessThan(320));
+    await hold(tester, 'Разминка');
+    expect(find.text('Выбрано: 1'), findsOneWidget);
+    await tap(tester, 'Разминка');
+    expect(find.textContaining('Выбрано:'), findsNothing);
+    expect(find.text('Новое упражнение'), findsOneWidget);
+    expect(s.active(), isEmpty);
+    await tap(tester, 'База');
+    expect(find.text('Разминка'), findsNothing);
+  });
+
+  testWidgets('Confirm or cancel trash for a mixed selection', (tester) async {
+    final s = Store();
+    final root = s.addFolder('Base');
+    final branch = s.addFolder('Week', parentId: root.id);
+    final x = s.addExercise(root.id, 'Squats', 10, 10);
+    final y = s.addExercise(branch.id, 'Walk', 10, 10);
+    s.toggle(y.id);
+    await start(tester, s);
+    await tap(tester, 'Base');
+    await hold(tester, 'Week');
+    await action(tester, 'Другие действия');
+    expect(find.text('Переименовать'), findsOneWidget);
+    await tester.tapAt(const Offset(2, 2));
+    await tester.pumpAndSettle();
+    await tap(tester, 'Squats');
+    await action(tester, 'Удалить');
+    await tap(tester, 'Отмена');
+    expect(find.text('Выбрано: 2'), findsOneWidget);
+    expect(s.active(), [y]);
+    await action(tester, 'Удалить');
+    await tap(tester, 'Удалить');
+    expect(s.visible(x), isFalse);
+    expect(s.visible(y), isFalse);
+    expect(s.active(), isEmpty);
+    expect(find.textContaining('Выбрано:'), findsNothing);
+  });
+
+  testWidgets(
+    'Selection actions adapt to exercise count and preserve progress',
+    (tester) async {
+      final s = Store()..english = true;
+      final root = s.addFolder('Base');
+      final x = s.addExercise(root.id, 'Squats', 10, 10);
+      final y = s.addExercise(root.id, 'Walk', 10, 10);
+      s.setCount(x.id, s.today, 3);
+      await start(tester, s);
+      await tap(tester, 'Base');
+      await hold(tester, 'Squats');
+      await tap(tester, 'Walk');
+      await action(tester, 'More actions');
+      expect(find.text('Edit'), findsNothing);
+      expect(find.text('Export JSON'), findsOneWidget);
+      await tap(tester, 'Add to today');
+      expect(s.active(), [x, y]);
+      await hold(tester, 'Squats');
+      await action(tester, 'More actions');
+      expect(find.text('Edit'), findsOneWidget);
+      expect(find.text('Linked counters'), findsOneWidget);
+      expect(find.text('Reset to zero'), findsOneWidget);
+      await tap(tester, 'Hide from today');
+      expect(s.active(), [y]);
+      expect(x.total, 3);
+    },
+  );
   testWidgets('Move mixed selection without changing today', (tester) async {
     final s = Store();
     final a = s.addFolder('Source'), b = s.addFolder('Destination');
@@ -28,10 +124,9 @@ void main() {
     s.toggle(exercise.id);
     await start(tester, s);
     await tap(tester, 'Source');
-    await tap(tester, 'Выбрать');
-    await tap(tester, 'Week');
+    await hold(tester, 'Week');
     await tap(tester, 'Squats');
-    await tap(tester, 'Переместить');
+    await action(tester, 'Переместить');
     await tap(tester, 'Destination');
     await tap(tester, 'Переместить сюда');
     expect(child.parentId, b.id);

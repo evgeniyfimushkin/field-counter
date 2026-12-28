@@ -45,12 +45,36 @@ List<Folder> _orderedFolders(Store store, {bool skipTrash = false}) {
   return queue;
 }
 
-String exportLibrary(Store store, {String? folderId, required bool progress}) {
-  final selection = folderId == null ? null : store.subtree(folderId);
-  final folders = _orderedFolders(
-    store,
-    skipTrash: true,
-  ).where((f) => selection == null || selection.contains(f.id)).toList();
+String exportLibrary(
+  Store store, {
+  String? folderId,
+  Set<String>? selectedIds,
+  required bool progress,
+}) {
+  final visible = _orderedFolders(store, skipTrash: true);
+  final Set<String>? selection;
+  String? container;
+  if (selectedIds != null) {
+    _require(folderId == null && selectedIds.isNotEmpty);
+    final groups = visible.where((f) => selectedIds.contains(f.id)).toList();
+    final items = store.exercises
+        .where((x) => selectedIds.contains(x.id) && store.visible(x))
+        .toList();
+    _require(groups.length + items.length == selectedIds.length);
+    final parents = {
+      for (final f in groups) f.parentId,
+      for (final x in items) x.folderId,
+    };
+    _require(parents.length == 1);
+    // Standalone exercises need a v1 container, without its unselected siblings.
+    if (items.isNotEmpty) container = parents.single;
+    selection = {?container, for (final f in groups) ...store.subtree(f.id)};
+  } else {
+    selection = folderId == null ? null : store.subtree(folderId);
+  }
+  final folders = selection == null
+      ? visible
+      : visible.where((f) => selection!.contains(f.id)).toList();
   if (folders.isEmpty) {
     throw FormatException(
       store.english ? 'No folders to export.' : 'Нет папок для экспорта.',
@@ -68,11 +92,17 @@ String exportLibrary(Store store, {String? folderId, required bool progress}) {
   };
   final grouped = <String, List<Exercise>>{};
   for (final x in store.exercises) {
-    if (!x.deleted) (grouped[x.folderId] ??= []).add(x);
+    if (x.deleted ||
+        (x.folderId == container && selectedIds?.contains(x.id) == false)) {
+      continue;
+    }
+    (grouped[x.folderId] ??= []).add(x);
   }
   _Map folder(Folder f) => {
     ..._extras(f.extra, const {'parentId'}),
-    if (f.parentId != null && f.id != folderId) 'parentId': f.parentId,
+    if (f.parentId != null &&
+        (selection == null || selection.contains(f.parentId)))
+      'parentId': f.parentId,
     'folderId': f.id,
     'folder': f.name,
     'exercises': [

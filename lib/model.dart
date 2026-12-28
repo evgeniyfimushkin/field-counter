@@ -311,6 +311,26 @@ class Store extends ChangeNotifier {
     changed();
   }
 
+  void setPlanned(Set<String> ids, bool planned) {
+    if (ids.isEmpty) return;
+    _check(
+      exercises.where((x) => ids.contains(x.id) && visible(x)).length ==
+          ids.length,
+      'selection',
+    );
+    final date = today;
+    final plan = plans[date] ?? <String>[];
+    if (planned) {
+      final missing = ids.difference(plan.toSet());
+      if (missing.isEmpty) return;
+      plans[date] = [...plan, ...missing];
+    } else {
+      if (!plan.any(ids.contains)) return;
+      plan.removeWhere(ids.contains);
+    }
+    changed();
+  }
+
   /// Both indices refer to the displayed list. newIndex is the final position.
   void reorder(int oldIndex, int newIndex) {
     if (oldIndex == newIndex) return;
@@ -321,17 +341,27 @@ class Store extends ChangeNotifier {
     changed();
   }
 
-  void trash(String id) {
-    if (folders.any((f) => f.id == id)) {
-      folder(id).deleted = true;
-      final branch = subtree(id);
-      plans[today]?.removeWhere(
-        (key) => branch.contains(exercise(key).folderId),
-      );
-    } else {
-      exercise(id).deleted = true;
-      plans[today]?.remove(id);
+  void trash(String id) => trashItems({id});
+
+  void trashItems(Set<String> ids) {
+    if (ids.isEmpty) return;
+    final groups = folders.where((f) => ids.contains(f.id)).toList();
+    final items = exercises.where((x) => ids.contains(x.id)).toList();
+    _check(groups.length + items.length == ids.length, 'selection');
+    // Keep individual descendant flags intact for subsequent restores.
+    final branches = <String>{};
+    for (final f in groups) {
+      branches.addAll(subtree(f.id));
+      f.deleted = true;
     }
+    for (final x in items) {
+      x.deleted = true;
+    }
+    final removed = {
+      for (final x in exercises)
+        if (ids.contains(x.id) || branches.contains(x.folderId)) x.id,
+    };
+    plans[today]?.removeWhere(removed.contains);
     changed();
   }
 

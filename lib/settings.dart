@@ -3,7 +3,9 @@ import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
+
+import 'update_reminder.dart';
+
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
@@ -12,51 +14,12 @@ import 'package:url_launcher/url_launcher.dart';
 import 'github_updates.dart';
 import 'model.dart';
 
-const _installer = MethodChannel('field_counter/updates');
-final _updates = GitHubUpdates(releaseRepository);
 const _invite = String.fromEnvironment('TESTFLIGHT_CODE');
 
-/// The iOS update schedule is managed by TestFlight, not by the app.
-Future<void> checkAtLaunch(BuildContext context, Store store) async {
-  if (!Platform.isAndroid || !store.autoCheck) return;
-  try {
-    final current = await PackageInfo.fromPlatform();
-    final release = await _updates.check(current.version);
-    if (release == null ||
-        !context.mounted ||
-        !store.autoCheck ||
-        ModalRoute.of(context)?.isCurrent == false) {
-      return;
-    }
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          '${store.english ? "Update available" : "Доступно обновление"} · ${release.version}',
-        ),
-        action: SnackBarAction(
-          label: store.english ? 'Details' : 'Подробнее',
-          onPressed: () {
-            if (context.mounted) {
-              Navigator.push(
-                context,
-                MaterialPageRoute<void>(
-                  builder: (_) => SettingsPage(store: store, release: release),
-                ),
-              );
-            }
-          },
-        ),
-      ),
-    );
-  } catch (_) {
-    // Offline starts are expected. Manual checks report errors.
-  }
-}
-
 class SettingsPage extends StatefulWidget {
-  const SettingsPage({super.key, required this.store, this.release});
+  const SettingsPage({super.key, required this.store});
   final Store store;
-  final ApkRelease? release;
+
   @override
   State<SettingsPage> createState() => _SettingsState();
 }
@@ -67,13 +30,13 @@ class _SettingsState extends State<SettingsPage> {
   String? _version;
   ApkRelease? _release;
   bool _busy = false, _hasPrevious = false;
-  double? _download;
+
   String? _status;
 
   @override
   void initState() {
     super.initState();
-    _release = widget.release;
+
     _loadInfo();
   }
 
@@ -114,7 +77,6 @@ class _SettingsState extends State<SettingsPage> {
       if (mounted) {
         setState(() {
           _busy = false;
-          _download = null;
         });
       }
     }
@@ -126,59 +88,13 @@ class _SettingsState extends State<SettingsPage> {
       _status = null;
     });
     final info = await PackageInfo.fromPlatform();
-    final result = await _updates.check(info.version);
+    final result = await updates.check(info.version);
     if (!mounted) return;
     setState(() {
       _version = info.version;
       _release = result;
       if (result == null) _status = t('Новых релизов нет', 'No newer release');
     });
-  }
-
-  Future<void> _install() async {
-    final release = _release!;
-    setState(() {
-      _download = 0;
-      _status = null;
-    });
-    try {
-      final file = await downloadApk(release, await getTemporaryDirectory(), (
-        p,
-      ) {
-        if (mounted && (_download == null || p == 1 || p - _download! >= .01)) {
-          setState(() => _download = p);
-        }
-      });
-      if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
-      final opened = await _installer.invokeMethod<bool>('install', {
-        'path': file.path,
-        'version': release.version,
-      });
-      if (!mounted) return;
-      setState(
-        () => _status = opened == true
-            ? t('Запущен установщик Android', 'Android installer opened')
-            : t(
-                'Если разрешили установку, нажмите «Обновить» ещё раз.',
-                'After granting permission, tap Update again.',
-              ),
-      );
-    } on FormatException {
-      _message(
-        t(
-          'Ошибка проверки источника, размера или SHA-256. Установка отменена.',
-          'Source, size or SHA-256 check failed. Installation stopped.',
-        ),
-      );
-    } on PlatformException catch (e) {
-      if (e.code != 'invalid') rethrow;
-      _message(
-        t(
-          'Не совпадает подпись, пакет или версия приложения.',
-          'Signing key, package or version mismatch.',
-        ),
-      );
-    }
   }
 
   Future<void> _open(Uri url) async {
@@ -316,11 +232,14 @@ class _SettingsState extends State<SettingsPage> {
                   FilledButton(
                     onPressed: _busy
                         ? null
-                        : () => _run(
-                            _install,
-                            t(
-                              'Не удалось загрузить или открыть APK',
-                              'Failed to download or open APK',
+                        : () => showDialog<void>(
+                            context: context,
+                            barrierDismissible: false,
+                            builder: (_) => UpdateDialog(
+                              version: _version!,
+                              release: r,
+                              english: store.english,
+                              startNow: true,
                             ),
                           ),
                     child: Text(t('Обновить', 'Update')),
@@ -365,7 +284,7 @@ class _SettingsState extends State<SettingsPage> {
                   ),
                 ),
               ],
-              if (_busy) LinearProgressIndicator(value: _download),
+              if (_busy) const LinearProgressIndicator(),
               heading(t('Язык приложения', 'App language')),
               SegmentedButton<bool>(
                 segments: const [
