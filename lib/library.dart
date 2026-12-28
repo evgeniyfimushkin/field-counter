@@ -9,7 +9,13 @@ import 'item_actions.dart';
 import 'model.dart';
 
 class LibraryPage extends StatefulWidget {
-  const LibraryPage({super.key, required this.store, required this.onToday});
+  const LibraryPage({
+    super.key,
+    required this.store,
+    required this.onToday,
+    this.active = true,
+  });
+  final bool active;
   final Store store;
   final VoidCallback onToday;
   @override
@@ -30,15 +36,145 @@ class _LibraryPageState extends State<LibraryPage> {
       ..showSnackBar(SnackBar(content: Text(message)));
   }
 
-  Future<void> edit({Folder? folder, Exercise? exercise}) => editItemDetails(
+  Future<void> edit({
+    Folder? folder,
+    Exercise? exercise,
+    bool createFolder = false,
+  }) => editItemDetails(
     context,
     s,
-    folderId: folderId,
+    folderId:
+        folderId != null &&
+            s.folders.any((f) => f.id == folderId && s.folderVisible(f.id))
+        ? folderId
+        : null,
+    createFolder: createFolder,
     folder: folder,
     exercise: exercise,
     onFolderCreated: (id) => setState(() => folderId = id),
     onAdded: widget.onToday,
   );
+
+  String folderPath(String id) {
+    final byId = {for (final f in s.folders) f.id: f};
+    final parts = <String>[];
+    Folder? item = byId[id];
+    while (item != null) {
+      parts.add(item.name);
+      item = byId[item.parentId];
+    }
+    return parts.reversed.join(' › ');
+  }
+
+  Future<void> moveFolder(Folder folder) async {
+    String? destination;
+    final ok = await showModalBottomSheet<bool>(
+      context: context,
+      showDragHandle: true,
+      useSafeArea: true,
+      isScrollControlled: true,
+      builder: (ctx) => SafeArea(
+        child: FractionallySizedBox(
+          heightFactor: .72,
+          child: StatefulBuilder(
+            builder: (ctx, update) {
+              final current = destination == null
+                  ? null
+                  : s.folder(destination!);
+              final children = s.folders
+                  .where(
+                    (f) =>
+                        !f.deleted &&
+                        f.id != folder.id &&
+                        f.parentId == destination,
+                  )
+                  .toList();
+              final conflict = s.folders.any(
+                (f) =>
+                    f.id != folder.id &&
+                    f.parentId == destination &&
+                    f.name == folder.name,
+              );
+              return Padding(
+                padding: const EdgeInsets.fromLTRB(18, 0, 18, 16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      t(
+                        'Переместить «${folder.name}»',
+                        'Move “${folder.name}”',
+                      ),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(ctx).textTheme.titleLarge,
+                    ),
+                    if (current == null)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 14),
+                        child: Text(t('Все папки', 'All folders')),
+                      )
+                    else
+                      ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        leading: const Icon(Icons.arrow_upward),
+                        title: Text(
+                          folderPath(current.id),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        onTap: () =>
+                            update(() => destination = current.parentId),
+                      ),
+                    const Divider(),
+                    Expanded(
+                      child: ListView.builder(
+                        key: ValueKey(destination),
+                        itemCount: children.length,
+                        itemBuilder: (_, index) {
+                          final f = children[index];
+                          return ListTile(
+                            leading: const Icon(Icons.folder_outlined),
+                            title: Text(f.name),
+                            trailing: const Icon(Icons.chevron_right),
+                            onTap: () => update(() => destination = f.id),
+                          );
+                        },
+                      ),
+                    ),
+                    if (conflict)
+                      Text(
+                        t(
+                          'Папка с таким именем уже есть. Проверьте и корзину.',
+                          'Folder name already in use. Check trash too.',
+                        ),
+                      ),
+                    FilledButton(
+                      onPressed: destination == folder.parentId || conflict
+                          ? null
+                          : () => Navigator.pop(ctx, true),
+                      child: Text(
+                        current == null
+                            ? t('В корень библиотеки', 'Move to root')
+                            : t('Переместить сюда', 'Move here'),
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
+        ),
+      ),
+    );
+    if (ok != true || !mounted) return;
+    try {
+      s.moveFolder(folder.id, destination);
+      toast(t('Папка перемещена', 'Folder moved'));
+    } on FormatException {
+      toast(t('Не удалось переместить папку', 'Could not move folder'));
+    }
+  }
 
   Future<void> links(Exercise x) async {
     final chosen = x.links.toSet();
@@ -75,7 +211,7 @@ class _LibraryPageState extends State<LibraryPage> {
                       title: Text(e.title),
                       subtitle: Text(
                         s.canLink(x.id, e.id)
-                            ? s.folder(e.folderId).name
+                            ? folderPath(e.folderId)
                             : t('Связь создаст цикл', 'Would form a cycle'),
                       ),
                       onChanged: !s.canLink(x.id, e.id)
@@ -259,6 +395,7 @@ class _LibraryPageState extends State<LibraryPage> {
     required VoidCallback editItem,
     required VoidCallback deleteItem,
     VoidCallback? exportItem,
+    VoidCallback? moveItem,
     VoidCallback? linkItem,
     double? fraction,
     String? description,
@@ -364,6 +501,11 @@ class _LibraryPageState extends State<LibraryPage> {
                     value: linkItem,
                     child: Text(t('Связанные счётчики', 'Linked counters')),
                   ),
+                if (moveItem != null)
+                  PopupMenuItem(
+                    value: moveItem,
+                    child: Text(t('Переместить', 'Move')),
+                  ),
                 if (exportItem != null)
                   PopupMenuItem(
                     value: exportItem,
@@ -386,10 +528,19 @@ class _LibraryPageState extends State<LibraryPage> {
     );
   }
 
-  Widget folderTile(Folder f) {
-    final items = s.exercises
-        .where((x) => !x.deleted && x.folderId == f.id)
-        .toList();
+  Widget folderTile(
+    Folder f,
+    Map<String?, List<Folder>> children,
+    Map<String, List<Exercise>> byFolder,
+  ) {
+    // At a given level, subtrees are disjoint. Visit each active node once.
+    final pending = [f];
+    final items = <Exercise>[];
+    while (pending.isNotEmpty) {
+      final id = pending.removeLast().id;
+      pending.addAll(children[id] ?? const []);
+      items.addAll(byFolder[id] ?? const []);
+    }
     final done = items.where((x) => x.total >= x.totalGoal).length;
     final fraction = items.isEmpty
         ? null
@@ -399,7 +550,9 @@ class _LibraryPageState extends State<LibraryPage> {
               ) /
               items.length;
     final caption = fraction == null
-        ? t('Пустая папка', 'Empty folder')
+        ? children.containsKey(f.id)
+              ? t('Нет упражнений', 'No exercises')
+              : t('Пустая папка', 'Empty folder')
         : '${(fraction * 100).floor()}%  ·  ${t('Целей', 'Goals')} $done / ${items.length}';
     return row(
       title: f.name,
@@ -407,6 +560,7 @@ class _LibraryPageState extends State<LibraryPage> {
       icon: Icons.folder_outlined,
       tap: () => setState(() => folderId = f.id),
       editItem: () => edit(folder: f),
+      moveItem: () => moveFolder(f),
       deleteItem: () => remove(f.id, f.name, true),
       exportItem: () => export(f),
       fraction: fraction,
@@ -429,8 +583,8 @@ class _LibraryPageState extends State<LibraryPage> {
     );
   }
 
-  void back() => setState(() {
-    folderId = null;
+  void back(Folder? current) => setState(() {
+    folderId = current?.parentId;
     bin = false;
   });
 
@@ -439,19 +593,36 @@ class _LibraryPageState extends State<LibraryPage> {
     listenable: s,
     builder: (_, child) {
       final current = s.folders
-          .where((f) => f.id == folderId && !f.deleted)
+          .where((f) => f.id == folderId && s.folderVisible(f.id))
           .firstOrNull;
+      final children = <String?, List<Folder>>{};
+      final byFolder = <String, List<Exercise>>{};
+      for (final f in s.folders) {
+        if (!f.deleted) (children[f.parentId] ??= []).add(f);
+      }
+      for (final x in s.exercises) {
+        if (!x.deleted) (byFolder[x.folderId] ??= []).add(x);
+      }
       final deleted = <String, String>{
-        for (final f in s.folders.where((f) => f.deleted)) f.id: f.name,
-        for (final x in s.exercises.where(
-          (x) => x.deleted && !s.folder(x.folderId).deleted,
-        ))
-          x.id: '${x.title} · ${s.folder(x.folderId).name}',
+        if (bin) ...{
+          for (final f in s.folders.where(
+            (f) =>
+                f.deleted &&
+                (f.parentId == null || s.folderVisible(f.parentId!)),
+          ))
+            f.id: folderPath(f.id),
+          for (final x in s.exercises.where(
+            (x) => x.deleted && s.folderVisible(x.folderId),
+          ))
+            x.id: '${x.title} · ${folderPath(x.folderId)}',
+        },
       };
       return PopScope(
-        canPop: current == null && !bin,
+        canPop: !widget.active || current == null && !bin,
         onPopInvokedWithResult: (didPop, _) {
-          if (!didPop && (current != null || bin)) back();
+          if (widget.active && !didPop && (current != null || bin)) {
+            back(current);
+          }
         },
         child: ListView(
           key: ValueKey(bin ? 'trash' : current?.id),
@@ -467,13 +638,28 @@ class _LibraryPageState extends State<LibraryPage> {
             ),
             const SizedBox(height: 8),
             if (current != null || bin)
-              Align(
-                alignment: Alignment.centerLeft,
-                child: TextButton.icon(
-                  onPressed: back,
-                  icon: const Icon(Icons.chevron_left),
-                  label: Text(t('Все папки', 'All folders')),
-                ),
+              Row(
+                children: [
+                  if (current?.parentId != null)
+                    IconButton(
+                      onPressed: () => back(null),
+                      tooltip: t('Все папки', 'All folders'),
+                      icon: const Icon(Icons.home_outlined),
+                    ),
+                  Flexible(
+                    child: TextButton.icon(
+                      onPressed: () => back(current),
+                      icon: const Icon(Icons.chevron_left),
+                      label: Text(
+                        current?.parentId == null
+                            ? t('Все папки', 'All folders')
+                            : s.folder(current!.parentId!).name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ),
+                ],
               ),
             if (bin) ...[
               Text(
@@ -500,9 +686,10 @@ class _LibraryPageState extends State<LibraryPage> {
                 ),
               ),
               const SizedBox(height: 18),
-              for (final f in s.folders.where((f) => !f.deleted)) folderTile(f),
+              for (final f in children[null] ?? const <Folder>[])
+                folderTile(f, children, byFolder),
               TextButton.icon(
-                onPressed: () => edit(),
+                onPressed: () => edit(createFolder: true),
                 icon: const Icon(Icons.add),
                 label: Text(t('Новая папка', 'New folder')),
               ),
@@ -525,10 +712,15 @@ class _LibraryPageState extends State<LibraryPage> {
             ] else ...[
               Text(current.name, style: Theme.of(context).textTheme.titleLarge),
               const SizedBox(height: 14),
-              for (final x in s.exercises.where(
-                (x) => x.folderId == current.id && !x.deleted,
-              ))
+              for (final f in children[current.id] ?? const <Folder>[])
+                folderTile(f, children, byFolder),
+              for (final x in byFolder[current.id] ?? const <Exercise>[])
                 exerciseTile(x),
+              TextButton.icon(
+                onPressed: () => edit(createFolder: true),
+                icon: const Icon(Icons.create_new_folder_outlined),
+                label: Text(t('Новая папка', 'New folder')),
+              ),
               TextButton.icon(
                 onPressed: () => edit(),
                 icon: const Icon(Icons.add),

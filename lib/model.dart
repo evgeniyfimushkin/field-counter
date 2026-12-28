@@ -29,24 +29,28 @@ bool _count(int n) => n >= 0 && n <= _largest;
 class Folder {
   Folder({
     required this.name,
+    this.parentId,
     String? id,
     this.deleted = false,
     Map<String, dynamic>? extra,
   }) : id = id ?? _uuid.v4(),
        extra = {...?extra};
   String name, id;
+  String? parentId;
   bool deleted;
   Map<String, dynamic> extra;
 
   Map<String, dynamic> toJson() => {
     'id': id,
     'name': name,
+    if (parentId != null) 'parentId': parentId,
     'deleted': deleted,
     'extra': {...extra},
   };
   factory Folder.fromJson(Map<String, dynamic> json) => Folder(
     id: json['id'] as String,
     name: json['name'],
+    parentId: json['parentId'] as String?,
     deleted: json['deleted'],
     extra: json['extra'],
   );
@@ -155,16 +159,81 @@ class Store extends ChangeNotifier {
 
   Folder folder(String id) => folders.firstWhere((f) => f.id == id);
   Exercise exercise(String id) => exercises.firstWhere((x) => x.id == id);
-  bool visible(Exercise x) => !x.deleted && !folder(x.folderId).deleted;
+  // Flat storage and iterative traversal keep depth independent of the call stack.
+  Map<String?, List<Folder>>? _children;
+  Set<String>? _visibleFolders;
+  int _indexedCount = -1;
+  Map<String?, List<Folder>> get _byParent {
+    if (_children == null || _indexedCount != folders.length) {
+      final result = <String?, List<Folder>>{};
+      for (final f in folders) {
+        (result[f.parentId] ??= []).add(f);
+      }
+      _children = result;
+      _indexedCount = folders.length;
+      _visibleFolders = null;
+    }
+    return _children!;
+  }
+
+  Set<String> _walk(String? root, {bool skipDeleted = false}) {
+    final children = _byParent;
+    final found = <String>{};
+    final stack = <String?>[root];
+    if (root != null) found.add(root);
+    while (stack.isNotEmpty) {
+      for (final child in children[stack.removeLast()] ?? const <Folder>[]) {
+        if (skipDeleted && child.deleted) continue;
+        if (found.add(child.id)) stack.add(child.id);
+      }
+    }
+    return found;
+  }
+
+  Set<String> subtree(String id) => _walk(id);
+  bool folderVisible(String id) {
+    if (_indexedCount != folders.length) _visibleFolders = null;
+    return (_visibleFolders ??= _walk(null, skipDeleted: true)).contains(id);
+  }
+
+  bool visible(Exercise x) => !x.deleted && folderVisible(x.folderId);
+  void moveFolder(String id, String? parentId) {
+    _check(folderVisible(id), 'folder');
+    final f = folder(id);
+    if (f.parentId == parentId) return;
+    _check(
+      parentId == null ||
+          folderVisible(parentId) && !subtree(id).contains(parentId),
+      'parent',
+    );
+    _check(
+      !folders.any(
+        (other) => other.parentId == parentId && other.name == f.name,
+      ),
+      'duplicate folder',
+    );
+    f.parentId = parentId;
+    changed();
+  }
 
   List<Exercise> active() =>
       (plans[today] ?? const <String>[]).map(exercise).where(visible).toList();
 
-  void changed() => notifyListeners();
+  void changed() {
+    _children = null;
+    _visibleFolders = null;
+    notifyListeners();
+  }
 
-  Folder addFolder(String name) {
-    final f = Folder(name: _name(name));
-    _check(!folders.any((other) => other.name == f.name), 'duplicate folder');
+  Folder addFolder(String name, {String? parentId}) {
+    _check(parentId == null || folderVisible(parentId), "parent");
+    final f = Folder(name: _name(name), parentId: parentId);
+    _check(
+      !folders.any(
+        (other) => other.parentId == parentId && other.name == f.name,
+      ),
+      'duplicate folder',
+    );
     folders.add(f);
     changed();
     return f;
@@ -177,7 +246,7 @@ class Store extends ChangeNotifier {
       goal: goal,
       totalGoal: totalGoal,
     );
-    _check(folders.any((f) => f.id == folderId && !f.deleted), 'folder');
+    _check(folderVisible(folderId), 'folder');
     _check(_goal(goal) && _goal(totalGoal), 'goal');
     _check(
       !exercises.any(
@@ -210,7 +279,10 @@ class Store extends ChangeNotifier {
   void trash(String id) {
     if (folders.any((f) => f.id == id)) {
       folder(id).deleted = true;
-      plans[today]?.removeWhere((key) => exercise(key).folderId == id);
+      final branch = subtree(id);
+      plans[today]?.removeWhere(
+        (key) => branch.contains(exercise(key).folderId),
+      );
     } else {
       exercise(id).deleted = true;
       plans[today]?.remove(id);
@@ -404,13 +476,16 @@ class Store extends ChangeNotifier {
 
   void validate() {
     final unique = <String>{},
-        names = <String>{},
+        names = <(String?, String)>{},
         titles = <(String, String)>{};
     final ids = RegExp(r'^[a-zA-Z0-9._:-]{1,128}$');
     bool newId(String id) => ids.hasMatch(id) && unique.add(id);
     for (final f in folders) {
-      _check(newId(f.id) && names.add(_name(f.name)), 'folder');
+      _check(newId(f.id) && names.add((f.parentId, _name(f.name))), 'folder');
     }
+    _children = null;
+    _visibleFolders = null;
+    _check(_walk(null).length == folders.length, 'cyclic or missing parent');
     final parents = unique.toSet(), keys = exercises.map((x) => x.id).toSet();
     final incoming = {for (final id in keys) id: 0};
     for (final x in exercises) {

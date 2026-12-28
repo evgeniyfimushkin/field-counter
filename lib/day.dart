@@ -25,7 +25,7 @@ class _DayState extends State<DayPage> {
         total = TextEditingController(text: '25');
     final key = GlobalKey<FormState>();
     final folder = s.folders
-        .where((x) => !x.deleted && x.extra['quick'] == true)
+        .where((x) => s.folderVisible(x.id) && x.extra['quick'] == true)
         .firstOrNull;
     final result = await showDialog<bool>(
       context: context,
@@ -98,7 +98,11 @@ class _DayState extends State<DayPage> {
     if (result == true && mounted) {
       final base = t('Мои упражнения', 'My exercises');
       var title = base;
-      for (int i = 2; s.folders.any((f) => f.name == title); i++) {
+      for (
+        int i = 2;
+        s.folders.any((f) => f.parentId == null && f.name == title);
+        i++
+      ) {
         title = '$base $i';
       }
       final f = folder ?? s.addFolder(title);

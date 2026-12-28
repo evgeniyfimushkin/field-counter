@@ -24,6 +24,17 @@ void main() {
     db = FieldDatabase(NativeDatabase(file));
     final loaded = await db.readStore();
     expect(loaded.toJson(), s.toJson());
+    // The old snapshot omits parentId. Nest that existing folder, then reopen.
+    expect(loaded.folders.single.parentId, isNull);
+    final book = loaded.addFolder('Book');
+    loaded.moveFolder(x.folderId, book.id);
+    await db.persist(loaded);
+    await db.close();
+    db = FieldDatabase(NativeDatabase(file));
+    final tree = await db.readStore();
+    expect(tree.folder(x.folderId).parentId, book.id);
+    expect(tree.active().single.total, 30);
+    expect(tree.events, hasLength(30));
     final other = Store();
     other.comments[other.today] = ['Пример', ''];
     await db.persist(other);

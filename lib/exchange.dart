@@ -29,10 +29,28 @@ _Map _extras(_Map source, Set<String> known) => {
     if (!known.contains(e.key) && !_private.contains(e.key)) e.key: e.value,
 };
 
+// A flat packet may list children before parents. Walk iteratively so depth
+// never consumes the Dart stack. A removed folder cuts off its whole branch.
+List<Folder> _orderedFolders(Store store, {bool skipTrash = false}) {
+  final children = <String?, List<Folder>>{};
+  for (final folder in store.folders) {
+    if (!skipTrash || !folder.deleted) {
+      (children[folder.parentId] ??= []).add(folder);
+    }
+  }
+  final queue = [...?children[null]];
+  for (var i = 0; i < queue.length; i++) {
+    queue.addAll(children[queue[i].id] ?? const []);
+  }
+  return queue;
+}
+
 String exportLibrary(Store store, {String? folderId, required bool progress}) {
-  final folders = store.folders
-      .where((f) => !f.deleted && (folderId == null || f.id == folderId))
-      .toList();
+  final selection = folderId == null ? null : store.subtree(folderId);
+  final folders = _orderedFolders(
+    store,
+    skipTrash: true,
+  ).where((f) => selection == null || selection.contains(f.id)).toList();
   if (folders.isEmpty) {
     throw FormatException(
       store.english ? 'No folders to export.' : 'Нет папок для экспорта.',
@@ -48,13 +66,17 @@ String exportLibrary(Store store, {String? folderId, required bool progress}) {
     if (x.description.isNotEmpty) 'description': x.description,
     if (progress) 'history': x.history,
   };
+  final grouped = <String, List<Exercise>>{};
+  for (final x in store.exercises) {
+    if (!x.deleted) (grouped[x.folderId] ??= []).add(x);
+  }
   _Map folder(Folder f) => {
-    ..._extras(f.extra, const {}),
+    ..._extras(f.extra, const {'parentId'}),
+    if (f.parentId != null && f.id != folderId) 'parentId': f.parentId,
     'folderId': f.id,
     'folder': f.name,
     'exercises': [
-      for (final x in store.exercises)
-        if (x.folderId == f.id && !x.deleted) exercise(x),
+      for (final x in grouped[f.id] ?? const <Exercise>[]) exercise(x),
     ],
   };
   final root = <String, dynamic>{};
@@ -65,7 +87,7 @@ String exportLibrary(Store store, {String? folderId, required bool progress}) {
     }
   }
   root['schemaVersion'] = 1;
-  if (folderId == null) {
+  if (folderId == null || folders.length > 1) {
     root['folders'] = folders.map(folder).toList();
   } else {
     root.addAll(folder(folders.single));
@@ -140,12 +162,14 @@ Store _decode(String raw, String today) {
     final name = _title(g['folder']);
     final folder = Folder(
       name: name,
+      parentId: g['parentId'] as String?,
       id: g.containsKey('folderId') ? g['folderId'] as String : null,
       extra: {
         ..._extras(g, {
           'schemaVersion',
           'folder',
           'folderId',
+          'parentId',
           'exercises',
           'folders',
           'collection',
@@ -221,31 +245,59 @@ class _Report {
 }
 
 void _merge(Store target, Store incoming, _Report report) {
-  for (final group in incoming.folders) {
+  final accepted = <String>{};
+  final ordered = _orderedFolders(incoming);
+  _require(ordered.length == incoming.folders.length);
+  final itemsByFolder = <String, List<Exercise>>{};
+  for (final x in incoming.exercises) {
+    (itemsByFolder[x.folderId] ??= []).add(x);
+  }
+  final byId = {for (final f in target.folders) f.id: f};
+  final siblings = {for (final f in target.folders) (f.parentId, f.name): f};
+  final visible = _orderedFolders(
+    target,
+    skipTrash: true,
+  ).map((f) => f.id).toSet();
+  for (final group in ordered) {
     final legacy = group.extra.remove('_fcLegacy') == true;
-    final matches = target.folders
-        .where(
-          (f) => legacy
-              ? f.name == group.name || f.extra[_origin] == group.name
-              : f.id == group.id,
-        )
-        .toList();
-    final list = incoming.exercises.where((x) => x.folderId == group.id);
+    final list = itemsByFolder[group.id] ?? const <Exercise>[];
+    if (group.parentId != null && !accepted.contains(group.parentId)) {
+      report.conflicts += 1 + list.length;
+      continue;
+    }
+    final matches = legacy
+        ? target.folders
+              .where(
+                (f) =>
+                    f.parentId == group.parentId &&
+                    (f.name == group.name || f.extra[_origin] == group.name),
+              )
+              .toList()
+        : [if (byId.containsKey(group.id)) byId[group.id]!];
     final folder = matches.firstOrNull ?? group;
+    final duplicate = siblings[(group.parentId, group.name)];
+    final trashed = matches.isNotEmpty && !visible.contains(folder.id);
     if (matches.length > 1 ||
-        folder.deleted ||
-        target.folders.any((f) => f != folder && f.name == group.name) ||
+        trashed ||
+        duplicate != null && duplicate != folder ||
         target.exercises.any((x) => x.id == folder.id)) {
       report.conflicts += 1 + list.length;
-      report.trash |= folder.deleted;
+      report.trash |=
+          trashed || duplicate != null && !visible.contains(duplicate.id);
       continue;
     }
     if (matches.isEmpty) {
       target.folders.add(folder);
+      byId[folder.id] = folder;
+      siblings[(folder.parentId, folder.name)] = folder;
+      visible.add(folder.id);
       report.folders++;
-    } else if (folder.name != group.name) {
+    } else if (folder.name != group.name ||
+        group.parentId != null && folder.parentId != group.parentId) {
+      // A stable ID may have been renamed or moved locally. Keep its placement.
       report.conflicts++;
     }
+    accepted.add(group.id);
     for (final item in list) {
       final noId = item.extra.remove('_fcLegacy') == true;
       final found = target.exercises

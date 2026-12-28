@@ -41,10 +41,10 @@ def groups(data):
     if "collection" in data:
         book = data["collection"]
         rows = (x for chapter in book["chapters"] for x in chapter["exercises"])
-        yield book["title"], book.get("id"), rows
+        yield book["title"], book.get("id"), None, rows
     else:
         for folder in data.get("folders", [data]):
-            yield folder["folder"], folder.get("folderId"), folder["exercises"]
+            yield folder["folder"], folder.get("folderId"), folder.get("parentId"), folder["exercises"]
 
 
 def unique(seen, value, field):
@@ -68,8 +68,16 @@ def validate(raw, validator):
     ids, names = set(), set()
     count = 0
     today = date.today()
-    for folder, identifier, rows in groups(data):
-        unique(names, folder.strip(), "folder")
+    parents = {}
+    references = set()
+    for folder, identifier, parent, rows in groups(data):
+        if parent is not None:
+            if "folders" not in data:
+                raise ValueError("parentId requires a folders packet")
+            references.add(parent)
+        if identifier is not None:
+            parents[identifier] = parent
+        unique(names, (parent, folder.strip()), "folder")
         unique(ids, identifier, "id")
         titles = set()
         for row in rows:
@@ -81,6 +89,18 @@ def validate(raw, validator):
                 raise ValueError(f"exercise {count} has future results")
             if sum(history.values()) > MAX_TOTAL:
                 raise ValueError(f"exercise {count} exceeds the v1 total limit")
+    if references.difference(parents):
+        raise ValueError("missing parent folder")
+    checked = set()
+    for start in parents:
+        path = set()
+        node = start
+        while node is not None and node not in checked:
+            if node in path:
+                raise ValueError("folder cycle")
+            path.add(node)
+            node = parents[node]
+        checked.update(path)
     return len(names), count
 
 

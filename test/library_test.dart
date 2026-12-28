@@ -21,6 +21,73 @@ void main() {
   }
 
   testWidgets(
+    'Create nested folders, navigate up and aggregate only visible exercises',
+    (tester) async {
+      final s = Store();
+      final root = s.addFolder('Book');
+      s.addFolder('Chapter');
+      final x = s.addExercise(root.id, 'First', 10, 10);
+      s.setCount(x.id, s.today, 20);
+      await start(tester, s);
+      await tap(tester, 'Book');
+      for (final title in ['Chapter', 'Section']) {
+        await tap(tester, 'Новая папка');
+        await tester.enterText(find.byType(TextFormField), title);
+        await tap(tester, 'Сохранить');
+      }
+      final section = s.folders.last;
+      final chapter = s.folder(section.parentId!);
+      expect(chapter.parentId, root.id);
+      s.addExercise(section.id, 'Second', 10, 10);
+      await tester.pumpAndSettle();
+      await tap(tester, 'Chapter');
+      await tap(tester, 'Book');
+      await tap(tester, 'Все папки');
+      expect(find.textContaining('50%'), findsOneWidget);
+      s.trash(section.id);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('100%'), findsOneWidget);
+      s.trash(chapter.id);
+      await tester.pumpAndSettle();
+      await tap(tester, 'Корзина');
+      expect(find.byTooltip('Восстановить'), findsOneWidget);
+      await tester.tap(find.byTooltip('Восстановить'));
+      await tester.pumpAndSettle();
+      expect(chapter.deleted, isFalse);
+      expect(section.deleted, isTrue);
+      expect(find.textContaining('Section'), findsOneWidget);
+    },
+  );
+
+  testWidgets('Move a subtree to another parent and back to root', (
+    tester,
+  ) async {
+    final s = Store()..english = true;
+    final first = s.addFolder('One');
+    final second = s.addFolder('Two');
+    final child = s.addFolder('Child', parentId: first.id);
+    await start(tester, s);
+    Future<void> move() async {
+      await tester.tap(find.byIcon(Icons.more_horiz).first);
+      await tester.pumpAndSettle();
+      await tap(tester, 'Move');
+    }
+
+    await move();
+    expect(find.text('One'), findsOneWidget);
+    await tester.tap(find.text('Two').last);
+    await tester.pumpAndSettle();
+    await tap(tester, 'Move here');
+    expect(first.parentId, second.id);
+    expect(child.parentId, first.id);
+    await tap(tester, 'Two');
+    await move();
+    await tap(tester, 'Move to root');
+    expect(first.parentId, isNull);
+    expect(child.parentId, first.id);
+  });
+
+  testWidgets(
     'Folder progress caps each goal before averaging; selection preserves history',
     (tester) async {
       final s = Store();

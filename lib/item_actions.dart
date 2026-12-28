@@ -8,15 +8,14 @@ Future<void> editItemDetails(
   Store s, {
   required String? folderId,
   Folder? folder,
+  bool createFolder = false,
   Exercise? exercise,
   ValueChanged<String>? onFolderCreated,
   VoidCallback? onAdded,
 }) async {
   String t(String ru, String en) => s.english ? en : ru;
-  final group =
-      folder != null ||
-      (exercise == null &&
-          !s.folders.any((f) => f.id == folderId && !f.deleted));
+  final group = folder != null || createFolder;
+  final parentId = folder == null ? folderId : folder.parentId;
   final original = exercise?.title ?? folder?.name;
   final name = TextEditingController(text: original);
   final desc = TextEditingController(text: exercise?.description);
@@ -57,7 +56,10 @@ Future<void> editItemDetails(
                     }
                     final duplicate = group
                         ? s.folders.any(
-                            (f) => f.id != folder?.id && f.name == text,
+                            (f) =>
+                                f.id != folder?.id &&
+                                f.parentId == parentId &&
+                                f.name == text,
                           )
                         : s.exercises.any(
                             (x) =>
@@ -130,7 +132,7 @@ Future<void> editItemDetails(
   if (ok == true && context.mounted) {
     if (group) {
       if (folder == null) {
-        final created = s.addFolder(name.text);
+        final created = s.addFolder(name.text, parentId: parentId);
         onFolderCreated?.call(created.id);
       } else {
         folder.name = name.text.trim();
@@ -171,7 +173,7 @@ Future<bool> confirmTrash(
     builder: (ctx) => AlertDialog(
       title: Text(t('В корзину?', 'Move to trash?')),
       content: Text(
-        '$name\n\n${group ? t('Все упражнения папки тоже попадут в корзину. ', 'All exercises in this folder will also move to trash. ') : ''}${t('Результаты исчезнут из истории за все даты. Их можно вернуть из корзины.', 'Results will disappear from all dates. Restore from trash to bring them back.')}',
+        '$name\n\n${group ? t('Вложенные папки и упражнения тоже попадут в корзину. ', 'Subfolders and exercises will also move to trash. ') : ''}${t('Результаты исчезнут из истории за все даты. Их можно вернуть из корзины.', 'Results will disappear from all dates. Restore from trash to bring them back.')}',
       ),
       actions: [
         TextButton(

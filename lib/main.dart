@@ -209,7 +209,11 @@ class _HomeState extends State<Home> {
           index: index,
           children: [
             DayPage(store: s, library: () => setState(() => index = 1)),
-            LibraryPage(store: s, onToday: () => setState(() => index = 0)),
+            LibraryPage(
+              active: index == 1,
+              store: s,
+              onToday: () => setState(() => index = 0),
+            ),
             StatisticsPage(store: s),
           ],
         ),

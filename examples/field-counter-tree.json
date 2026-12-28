@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "folders": [
+    {"folderId": "training", "folder": "Тренировка", "exercises": []},
+    {"folderId": "week-1", "folder": "Неделя 1", "parentId": "training", "exercises": []},
+    {
+      "folderId": "warmup",
+      "folder": "Разминка",
+      "parentId": "week-1",
+      "exercises": [
+        {"id": "warmup.squats", "title": "Приседания", "defaultGoal": 25, "totalGoal": 25}
+      ]
+    }
+  ]
+}
