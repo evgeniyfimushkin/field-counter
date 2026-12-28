@@ -5,6 +5,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'folder_path.dart';
 import 'model.dart';
 import 'item_actions.dart';
 
@@ -201,12 +202,7 @@ class _OrbitPageState extends State<OrbitPage>
               ),
             ),
             Expanded(
-              child: Text(
-                store.folder(x.folderId).name,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: _mono.copyWith(color: _muted, fontSize: 13),
-              ),
+              child: FolderPath(store: store, folderId: x.folderId),
             ),
           ],
         ),

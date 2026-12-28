@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'folder_path.dart';
 import 'model.dart';
 
 // Use UTC for arithmetic on the components of a calendar date, never for a
@@ -298,7 +299,7 @@ class _StatisticsPageState extends State<StatisticsPage> {
                     initialValue: '${x.history[day] ?? 0}',
                     decoration: InputDecoration(
                       labelText: x.title,
-                      helperText: store.folder(x.folderId).name,
+                      helper: FolderPath(store: store, folderId: x.folderId),
                       border: const OutlineInputBorder(),
                     ),
                     keyboardType: TextInputType.number,
@@ -400,10 +401,7 @@ class _StatisticsPageState extends State<StatisticsPage> {
                 ],
               ),
             ),
-          Text(
-            store.folder(x.folderId).name,
-            style: Theme.of(context).textTheme.bodySmall,
-          ),
+          FolderPath(store: store, folderId: x.folderId),
           const Divider(height: 16),
         ],
       ),

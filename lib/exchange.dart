@@ -253,11 +253,15 @@ void _merge(Store target, Store incoming, _Report report) {
     (itemsByFolder[x.folderId] ??= []).add(x);
   }
   final byId = {for (final f in target.folders) f.id: f};
-  final siblings = {for (final f in target.folders) (f.parentId, f.name): f};
   final visible = _orderedFolders(
     target,
     skipTrash: true,
   ).map((f) => f.id).toSet();
+  // Trash reserves stable IDs, never a visible name or a legacy binding.
+  final siblings = {
+    for (final f in target.folders)
+      if (visible.contains(f.id)) (f.parentId, f.name): f,
+  };
   for (final group in ordered) {
     final legacy = group.extra.remove('_fcLegacy') == true;
     final list = itemsByFolder[group.id] ?? const <Exercise>[];
@@ -269,6 +273,7 @@ void _merge(Store target, Store incoming, _Report report) {
         ? target.folders
               .where(
                 (f) =>
+                    visible.contains(f.id) &&
                     f.parentId == group.parentId &&
                     (f.name == group.name || f.extra[_origin] == group.name),
               )
@@ -282,8 +287,7 @@ void _merge(Store target, Store incoming, _Report report) {
         duplicate != null && duplicate != folder ||
         target.exercises.any((x) => x.id == folder.id)) {
       report.conflicts += 1 + list.length;
-      report.trash |=
-          trashed || duplicate != null && !visible.contains(duplicate.id);
+      report.trash |= trashed;
       continue;
     }
     if (matches.isEmpty) {
@@ -303,22 +307,28 @@ void _merge(Store target, Store incoming, _Report report) {
       final found = target.exercises
           .where(
             (x) => noId
-                ? x.folderId == folder.id &&
+                ? !x.deleted &&
+                      x.folderId == folder.id &&
                       (x.title == item.title || x.extra[_origin] == item.title)
                 : x.id == item.id,
           )
           .toList();
       final local = found.firstOrNull;
+      final inTrash =
+          local != null && (local.deleted || !visible.contains(local.folderId));
       if (found.length > 1 ||
-          local?.deleted == true ||
+          inTrash ||
           local != null && local.folderId != folder.id ||
           target.folders.any((f) => f.id == item.id) ||
           target.exercises.any(
             (x) =>
-                x != local && x.folderId == folder.id && x.title == item.title,
+                !x.deleted &&
+                x != local &&
+                x.folderId == folder.id &&
+                x.title == item.title,
           )) {
         report.conflicts++;
-        report.trash |= local?.deleted == true;
+        report.trash |= inTrash;
         continue;
       }
       if (local == null) {

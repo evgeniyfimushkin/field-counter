@@ -183,10 +183,71 @@ void main() {
     );
     expect(importLibrary(s, conflict), contains('конфликтов: 1'));
     expect(s.exercises.single.total, 0);
+    final withIds = exportLibrary(s, progress: true);
     s.trash(s.exercises.single.id);
-    expect(importLibrary(s, pack(exercise)), contains('корзины'));
+    expect(importLibrary(s, withIds), contains('корзины'));
     expect(s.exercises.single.deleted, isTrue);
   });
+  test('trashed exercise names are free but stable IDs remain reserved', () {
+    final s = create();
+    importLibrary(s, pack(exercise));
+    final old = s.exercises.single.id;
+    s.step(old, 1);
+    s.trash(old);
+    final replacement = pack('{"title":"X","defaultGoal":3,"id":"new"}');
+    expect(importLibrary(s, replacement), contains('конфликтов: 0'));
+    expect(s.exercise(old).deleted, isTrue);
+    expect(s.exercise(old).total, 1);
+    expect(s.exercise('new').total, 0);
+    expect(importLibrary(s, replacement), contains('конфликтов: 0'));
+    expect(s.exercises, hasLength(2));
+  });
+
+  test('folder under trash allows a new tree, but never resurrects by ID', () {
+    final s = create();
+    final tree = fixture('tree');
+    importLibrary(s, tree);
+    s.trash('training');
+    expect(importLibrary(s, tree), contains('корзины'));
+    final replacement = tree
+        .replaceAll('training', 'new-training')
+        .replaceAll('week-1', 'new-week')
+        .replaceAll('warmup', 'new-warmup');
+    expect(importLibrary(s, replacement), contains('конфликтов: 0'));
+    expect(s.folderVisible('warmup'), isFalse);
+    expect(s.folderVisible('new-warmup'), isTrue);
+    expect(s.folders, hasLength(6));
+    expect(s.exercises, hasLength(2));
+    expect(importLibrary(s, replacement), contains('конфликтов: 0'));
+  });
+
+  for (final trashFolder in [false, true]) {
+    test(
+      'legacy import ignores trash before and after restoring an occupied name (folder: $trashFolder)',
+      () {
+        final s = create();
+        final raw = pack(exercise);
+        importLibrary(s, raw);
+        final old = s.exercises.single.id;
+        final removed = trashFolder ? s.folders.single.id : old;
+        s.step(old, 1);
+        s.trash(removed);
+        expect(importLibrary(s, raw), contains('конфликтов: 0'));
+        expect(s.visible(s.exercise(old)), isFalse);
+        final replacement = s.exercises.singleWhere(s.visible);
+        expect(replacement.total, 0);
+        s.restore(removed);
+        final extraDay = pack(
+          '{"title":"X","defaultGoal":3,"history":{"2026-01-14":2}}',
+        );
+        expect(importLibrary(s, extraDay), contains('конфликтов: 0'));
+        expect(s.exercise(old).total, 1);
+        expect(s.exercise(replacement.id).total, 2);
+        expect(s.exercises, hasLength(2));
+      },
+    );
+  }
+
   test('export excludes private information, trashed counters and optional history', () {
     final s = create();
     final f = s.addFolder('A');

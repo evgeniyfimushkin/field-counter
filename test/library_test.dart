@@ -20,6 +20,43 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  testWidgets('Move mixed selection without changing today', (tester) async {
+    final s = Store();
+    final a = s.addFolder('Source'), b = s.addFolder('Destination');
+    final child = s.addFolder('Week', parentId: a.id);
+    final exercise = s.addExercise(a.id, 'Squats', 10, 10);
+    s.toggle(exercise.id);
+    await start(tester, s);
+    await tap(tester, 'Source');
+    await tap(tester, 'Выбрать');
+    await tap(tester, 'Week');
+    await tap(tester, 'Squats');
+    await tap(tester, 'Переместить');
+    await tap(tester, 'Destination');
+    await tap(tester, 'Переместить сюда');
+    expect(child.parentId, b.id);
+    expect(exercise.folderId, b.id);
+    expect(s.active(), [exercise]);
+    await tap(tester, 'Все папки');
+    await tap(tester, 'Destination');
+    expect(find.text('Squats'), findsOneWidget);
+  });
+
+  testWidgets('Empty trash requires explicit confirmation', (tester) async {
+    final s = Store();
+    final f = s.addFolder('Trash me');
+    s.trash(f.id);
+    await start(tester, s);
+    await tap(tester, 'Корзина');
+    await tap(tester, 'Очистить корзину');
+    await tap(tester, 'Отмена');
+    expect(s.folders, contains(f));
+    await tap(tester, 'Очистить корзину');
+    await tap(tester, 'Удалить навсегда');
+    expect(s.folders, isEmpty);
+    expect(find.text('Корзина пуста'), findsOneWidget);
+  });
+
   testWidgets(
     'Create nested folders, navigate up and aggregate only visible exercises',
     (tester) async {
@@ -160,11 +197,13 @@ void main() {
     expect(find.text('Description and examples'), findsOneWidget);
     await tester.enterText(fields.first, 'Squats');
     await tester.enterText(fields.at(1), '35');
-    await tester.ensureVisible(find.text('Create and add to today'));
-    await tap(tester, 'Create and add to today');
-    expect(s.active().single.totalGoal, 35);
-    expect(s.active().single.goal, 35);
-    expect(s.active().single.weeklyGoal, isNull);
+    await tester.ensureVisible(find.text('Create'));
+    await tap(tester, 'Create');
+    expect(s.active(), isEmpty);
+    expect(find.text("Squats"), findsOneWidget);
+    expect(s.exercises.single.totalGoal, 35);
+    expect(s.exercises.single.goal, 35);
+    expect(s.exercises.single.weeklyGoal, isNull);
   });
 
   testWidgets('Import text adds a folder directly and leaves today empty', (

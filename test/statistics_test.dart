@@ -181,6 +181,30 @@ void main() {
     },
   );
 
+  testWidgets('Past result editor exposes the full nested folder path', (
+    tester,
+  ) async {
+    var p = store.addFolder('Книга');
+    for (var i = 0; i < 5; i++) {
+      p = store.addFolder('Глава $i', parentId: p.id);
+    }
+    store.moveFolder(exercise.folderId, p.id);
+    await start(tester);
+    await tap(tester, '11 фев 2026 ▾');
+    await tap(tester, '10');
+    await tap(tester, '10 фев 2026 ▴');
+    await tap(tester, 'Изменить результаты');
+    final title = find.descendant(
+      of: find.byType(AlertDialog),
+      matching: find.text('Книга'),
+    );
+    await tester.ensureVisible(title);
+    await tester.tap(title);
+    await tester.pumpAndSettle();
+    expect(find.text('Путь к папке'), findsOneWidget);
+    expect(find.text('Глава 2'), findsOneWidget);
+  });
+
   testWidgets('Correcting past results skips links and preserves today', (
     tester,
   ) async {

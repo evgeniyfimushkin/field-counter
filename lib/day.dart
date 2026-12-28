@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 
+import 'folder_path.dart';
 import 'model.dart';
 import 'item_actions.dart';
 import 'orbit.dart';
@@ -57,7 +58,9 @@ class _DayState extends State<DayPage> {
                       ? t('Введите название', 'Enter name')
                       : s.exercises.any(
                           (x) =>
-                              x.folderId == folder?.id && x.title == v.trim(),
+                              !x.deleted &&
+                              x.folderId == folder?.id &&
+                              x.title == v.trim(),
                         )
                       ? t('Уже есть в библиотеке', 'Already in library')
                       : null,
@@ -100,7 +103,9 @@ class _DayState extends State<DayPage> {
       var title = base;
       for (
         int i = 2;
-        s.folders.any((f) => f.parentId == null && f.name == title);
+        s.folders.any(
+          (f) => !f.deleted && f.parentId == null && f.name == title,
+        );
         i++
       ) {
         title = '$base $i';
@@ -338,6 +343,11 @@ class _DayState extends State<DayPage> {
                                       crossAxisAlignment:
                                           CrossAxisAlignment.start,
                                       children: [
+                                        FolderPath(
+                                          store: s,
+                                          folderId: x.folderId,
+                                        ),
+                                        const SizedBox(height: 3),
                                         Text(
                                           x.title,
                                           style: const TextStyle(

@@ -52,21 +52,97 @@ class _LibraryPageState extends State<LibraryPage> {
     folder: folder,
     exercise: exercise,
     onFolderCreated: (id) => setState(() => folderId = id),
-    onAdded: widget.onToday,
   );
 
-  String folderPath(String id) {
-    final byId = {for (final f in s.folders) f.id: f};
-    final parts = <String>[];
-    Folder? item = byId[id];
-    while (item != null) {
-      parts.add(item.name);
-      item = byId[item.parentId];
-    }
-    return parts.reversed.join(' › ');
+  Set<String>? selected;
+
+  @override
+  void didUpdateWidget(LibraryPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!widget.active) selected = null;
   }
 
-  Future<void> moveFolder(Folder folder) async {
+  void select(String id) => setState(() {
+    final ids = selected ??= <String>{};
+    if (!ids.add(id)) ids.remove(id);
+  });
+
+  String folderPath(String id) =>
+      s.folderTrail(id).map((f) => f.name).join(' › ');
+
+  Widget trail(
+    Folder? current,
+    ValueChanged<String?> jump, {
+    bool ancestorsOnly = false,
+  }) {
+    final path = current == null ? <Folder>[] : s.folderTrail(current.id);
+    if (ancestorsOnly && path.isNotEmpty) path.removeLast();
+    // Keep nearest ancestors on screen. Older ones remain reachable by scrolling.
+    return SizedBox(
+      height: 48,
+      child: ListView.builder(
+        key: ValueKey('trail-${current?.id}'),
+        reverse: true,
+        scrollDirection: Axis.horizontal,
+        itemCount: path.length + 1,
+        itemBuilder: (_, index) {
+          final f = index == path.length ? null : path[path.length - index - 1];
+          final title = f?.name ?? t('Все папки', 'All folders');
+          return Row(
+            children: [
+              if (f != null) const Icon(Icons.chevron_right, size: 16),
+              if (!ancestorsOnly && index == 0)
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                  child: Text(
+                    title,
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                )
+              else
+                TextButton(onPressed: () => jump(f?.id), child: Text(title)),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Future<void> emptyTrash() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(t('Очистить корзину?', 'Empty trash?')),
+        content: Text(
+          t(
+            'Все папки и упражнения из корзины будут удалены навсегда вместе с вложенными объектами и их историей. Отменить это действие нельзя.',
+            'Permanently delete all trashed folders, exercises, their contents and history? This cannot be undone.',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: Text(t('Отмена', 'Cancel')),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(t('Удалить навсегда', 'Delete permanently')),
+          ),
+        ],
+      ),
+    );
+    if (ok == true && mounted) s.emptyTrash();
+  }
+
+  Future<void> moveItems(Set<String> ids) async {
+    final folders = s.folders.where((f) => ids.contains(f.id)).toList();
+    final exercises = s.exercises.where((x) => ids.contains(x.id)).toList();
+    final folderNames = folders.map((f) => f.name).toSet();
+    final names = exercises.map((x) => x.title).toSet();
+    if (folders.isEmpty && exercises.isEmpty) return;
+    final origin = folders.isEmpty
+        ? exercises.first.folderId
+        : folders.first.parentId;
     String? destination;
     final ok = await showModalBottomSheet<bool>(
       context: context,
@@ -75,7 +151,7 @@ class _LibraryPageState extends State<LibraryPage> {
       isScrollControlled: true,
       builder: (ctx) => SafeArea(
         child: FractionallySizedBox(
-          heightFactor: .72,
+          heightFactor: .8,
           child: StatefulBuilder(
             builder: (ctx, update) {
               final current = destination == null
@@ -85,47 +161,36 @@ class _LibraryPageState extends State<LibraryPage> {
                   .where(
                     (f) =>
                         !f.deleted &&
-                        f.id != folder.id &&
+                        !ids.contains(f.id) &&
                         f.parentId == destination,
                   )
                   .toList();
-              final conflict = s.folders.any(
-                (f) =>
-                    f.id != folder.id &&
-                    f.parentId == destination &&
-                    f.name == folder.name,
-              );
+              final conflict =
+                  s.folders.any(
+                    (f) =>
+                        !f.deleted &&
+                        !ids.contains(f.id) &&
+                        f.parentId == destination &&
+                        folderNames.contains(f.name),
+                  ) ||
+                  s.exercises.any(
+                    (x) =>
+                        !x.deleted &&
+                        !ids.contains(x.id) &&
+                        x.folderId == destination &&
+                        names.contains(x.title),
+                  );
+              final needsFolder = current == null && exercises.isNotEmpty;
               return Padding(
                 padding: const EdgeInsets.fromLTRB(18, 0, 18, 16),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     Text(
-                      t(
-                        'Переместить «${folder.name}»',
-                        'Move “${folder.name}”',
-                      ),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
+                      t('Куда переместить?', 'Move to…'),
                       style: Theme.of(ctx).textTheme.titleLarge,
                     ),
-                    if (current == null)
-                      Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 14),
-                        child: Text(t('Все папки', 'All folders')),
-                      )
-                    else
-                      ListTile(
-                        contentPadding: EdgeInsets.zero,
-                        leading: const Icon(Icons.arrow_upward),
-                        title: Text(
-                          folderPath(current.id),
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        onTap: () =>
-                            update(() => destination = current.parentId),
-                      ),
+                    trail(current, (id) => update(() => destination = id)),
                     const Divider(),
                     Expanded(
                       child: ListView.builder(
@@ -142,19 +207,28 @@ class _LibraryPageState extends State<LibraryPage> {
                         },
                       ),
                     ),
-                    if (conflict)
-                      Text(
-                        t(
-                          'Папка с таким именем уже есть. Проверьте и корзину.',
-                          'Folder name already in use. Check trash too.',
+                    if (conflict || needsFolder)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: Text(
+                          conflict
+                              ? t(
+                                  'Здесь уже есть объект с таким именем.',
+                                  'A name is already in use here.',
+                                )
+                              : t(
+                                  'Выберите папку для упражнений.',
+                                  'Choose a folder for the exercises.',
+                                ),
                         ),
                       ),
                     FilledButton(
-                      onPressed: destination == folder.parentId || conflict
+                      onPressed:
+                          destination == origin || conflict || needsFolder
                           ? null
                           : () => Navigator.pop(ctx, true),
                       child: Text(
-                        current == null
+                        current == null && !needsFolder
                             ? t('В корень библиотеки', 'Move to root')
                             : t('Переместить сюда', 'Move here'),
                       ),
@@ -169,10 +243,18 @@ class _LibraryPageState extends State<LibraryPage> {
     );
     if (ok != true || !mounted) return;
     try {
-      s.moveFolder(folder.id, destination);
-      toast(t('Папка перемещена', 'Folder moved'));
+      s.moveItems(ids, destination);
+      setState(() => selected = null);
+      toast(
+        t('Перемещено объектов: ${ids.length}', 'Moved ${ids.length} items'),
+      );
     } on FormatException {
-      toast(t('Не удалось переместить папку', 'Could not move folder'));
+      toast(
+        t(
+          'Не удалось переместить выбранные объекты',
+          'Could not move selected items',
+        ),
+      );
     }
   }
 
@@ -388,6 +470,7 @@ class _LibraryPageState extends State<LibraryPage> {
   }
 
   Widget row({
+    required String id,
     required String title,
     required String caption,
     required IconData icon,
@@ -411,12 +494,21 @@ class _LibraryPageState extends State<LibraryPage> {
           children: [
             Expanded(
               child: InkWell(
-                onTap: tap,
+                onTap: selected == null ? tap : () => select(id),
+                onLongPress: () => select(id),
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(14, 15, 0, 15),
                   child: Row(
                     children: [
-                      Icon(icon, color: amber, size: 23),
+                      if (selected != null)
+                        Icon(
+                          selected!.contains(id)
+                              ? Icons.check_box
+                              : Icons.check_box_outline_blank,
+                          color: amber,
+                        )
+                      else
+                        Icon(icon, color: amber, size: 23),
                       const SizedBox(width: 12),
                       Expanded(
                         child: Column(
@@ -484,44 +576,45 @@ class _LibraryPageState extends State<LibraryPage> {
                 ),
               ),
             ),
-            PopupMenuButton<VoidCallback>(
-              icon: const Icon(Icons.more_horiz),
-              onSelected: (f) => f(),
-              itemBuilder: (_) => [
-                PopupMenuItem(
-                  value: editItem,
-                  child: Text(
-                    linkItem == null
-                        ? t('Переименовать', 'Rename')
-                        : t('Изменить', 'Edit'),
-                  ),
-                ),
-                if (linkItem != null)
+            if (selected == null)
+              PopupMenuButton<VoidCallback>(
+                icon: const Icon(Icons.more_horiz),
+                onSelected: (f) => f(),
+                itemBuilder: (_) => [
                   PopupMenuItem(
-                    value: linkItem,
-                    child: Text(t('Связанные счётчики', 'Linked counters')),
-                  ),
-                if (moveItem != null)
-                  PopupMenuItem(
-                    value: moveItem,
-                    child: Text(t('Переместить', 'Move')),
-                  ),
-                if (exportItem != null)
-                  PopupMenuItem(
-                    value: exportItem,
-                    child: Text(t('Экспорт JSON', 'Export JSON')),
-                  ),
-                PopupMenuItem(
-                  value: deleteItem,
-                  child: Text(
-                    t('Удалить', 'Delete'),
-                    style: TextStyle(
-                      color: Theme.of(context).colorScheme.error,
+                    value: editItem,
+                    child: Text(
+                      linkItem == null
+                          ? t('Переименовать', 'Rename')
+                          : t('Изменить', 'Edit'),
                     ),
                   ),
-                ),
-              ],
-            ),
+                  if (linkItem != null)
+                    PopupMenuItem(
+                      value: linkItem,
+                      child: Text(t('Связанные счётчики', 'Linked counters')),
+                    ),
+                  if (moveItem != null)
+                    PopupMenuItem(
+                      value: moveItem,
+                      child: Text(t('Переместить', 'Move')),
+                    ),
+                  if (exportItem != null)
+                    PopupMenuItem(
+                      value: exportItem,
+                      child: Text(t('Экспорт JSON', 'Export JSON')),
+                    ),
+                  PopupMenuItem(
+                    value: deleteItem,
+                    child: Text(
+                      t('Удалить', 'Delete'),
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.error,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
           ],
         ),
       ),
@@ -555,12 +648,13 @@ class _LibraryPageState extends State<LibraryPage> {
               : t('Пустая папка', 'Empty folder')
         : '${(fraction * 100).floor()}%  ·  ${t('Целей', 'Goals')} $done / ${items.length}';
     return row(
+      id: f.id,
       title: f.name,
       caption: caption,
       icon: Icons.folder_outlined,
       tap: () => setState(() => folderId = f.id),
       editItem: () => edit(folder: f),
-      moveItem: () => moveFolder(f),
+      moveItem: () => moveItems({f.id}),
       deleteItem: () => remove(f.id, f.name, true),
       exportItem: () => export(f),
       fraction: fraction,
@@ -570,6 +664,7 @@ class _LibraryPageState extends State<LibraryPage> {
   Widget exerciseTile(Exercise x) {
     final active = s.plans[s.today]?.contains(x.id) ?? false;
     return row(
+      id: x.id,
       title: x.title,
       description: x.description,
       caption:
@@ -580,6 +675,7 @@ class _LibraryPageState extends State<LibraryPage> {
       editItem: () => edit(exercise: x),
       deleteItem: () => remove(x.id, x.title, false),
       linkItem: () => links(x),
+      moveItem: () => moveItems({x.id}),
     );
   }
 
@@ -617,121 +713,176 @@ class _LibraryPageState extends State<LibraryPage> {
             x.id: '${x.title} · ${folderPath(x.folderId)}',
         },
       };
+      final selectable =
+          children.containsKey(current?.id) ||
+          byFolder.containsKey(current?.id);
+      final ids = selected;
       return PopScope(
-        canPop: !widget.active || current == null && !bin,
+        canPop: !widget.active || current == null && !bin && ids == null,
         onPopInvokedWithResult: (didPop, _) {
-          if (widget.active && !didPop && (current != null || bin)) {
+          if (!widget.active || didPop) return;
+          if (ids != null) {
+            setState(() => selected = null);
+          } else if (current != null || bin) {
             back(current);
           }
         },
-        child: ListView(
-          key: ValueKey(bin ? 'trash' : current?.id),
-          padding: const EdgeInsets.fromLTRB(18, 12, 18, 24),
+        child: Column(
           children: [
-            Text(
-              t('Библиотека', 'Library'),
-              style: const TextStyle(
-                fontFamily: 'serif',
-                fontStyle: FontStyle.italic,
-                fontSize: 35,
-              ),
-            ),
-            const SizedBox(height: 8),
-            if (current != null || bin)
-              Row(
+            Padding(
+              padding: const EdgeInsets.fromLTRB(18, 8, 12, 4),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  if (current?.parentId != null)
-                    IconButton(
+                  if (current != null)
+                    trail(
+                      current,
+                      (id) => setState(() {
+                        folderId = id;
+                        selected = null;
+                      }),
+                      ancestorsOnly: true,
+                    ),
+                  if (bin)
+                    TextButton.icon(
                       onPressed: () => back(null),
-                      tooltip: t('Все папки', 'All folders'),
-                      icon: const Icon(Icons.home_outlined),
-                    ),
-                  Flexible(
-                    child: TextButton.icon(
-                      onPressed: () => back(current),
                       icon: const Icon(Icons.chevron_left),
-                      label: Text(
-                        current?.parentId == null
-                            ? t('Все папки', 'All folders')
-                            : s.folder(current!.parentId!).name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
+                      label: Text(t('Все папки', 'All folders')),
                     ),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          bin
+                              ? t('Корзина', 'Trash')
+                              : current?.name ?? t('Библиотека', 'Library'),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontFamily: 'serif',
+                            fontStyle: FontStyle.italic,
+                            fontSize: current == null ? 35 : 28,
+                          ),
+                        ),
+                      ),
+                      if (!bin && ids == null && selectable)
+                        TextButton(
+                          onPressed: () => setState(() => selected = {}),
+                          child: Text(t('Выбрать', 'Select')),
+                        ),
+                    ],
                   ),
+                  if (ids != null)
+                    Row(
+                      children: [
+                        IconButton(
+                          onPressed: () => setState(() => selected = null),
+                          icon: const Icon(Icons.close),
+                          tooltip: t('Отмена', 'Cancel'),
+                        ),
+                        Expanded(
+                          child: Text(
+                            t(
+                              'Выбрано: ${ids.length}',
+                              'Selected: ${ids.length}',
+                            ),
+                          ),
+                        ),
+                        TextButton(
+                          onPressed: ids.isEmpty
+                              ? null
+                              : () => moveItems({...ids}),
+                          child: Text(t('Переместить', 'Move')),
+                        ),
+                      ],
+                    ),
                 ],
               ),
-            if (bin) ...[
-              Text(
-                t('Корзина', 'Trash'),
-                style: Theme.of(context).textTheme.titleLarge,
+            ),
+            Expanded(
+              child: ListView(
+                key: ValueKey(bin ? 'trash' : current?.id),
+                padding: const EdgeInsets.fromLTRB(18, 12, 18, 24),
+                children: [
+                  if (bin) ...[
+                    if (deleted.isNotEmpty)
+                      TextButton.icon(
+                        onPressed: emptyTrash,
+                        icon: const Icon(Icons.delete_forever_outlined),
+                        label: Text(t('Очистить корзину', 'Empty trash')),
+                      ),
+                    if (deleted.isEmpty)
+                      Text(t('Корзина пуста', 'Trash is empty')),
+                    for (final e in deleted.entries)
+                      ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(e.value),
+                        trailing: IconButton(
+                          onPressed: () => s.restore(e.key),
+                          icon: const Icon(Icons.restore),
+                          tooltip: t('Восстановить', 'Restore'),
+                        ),
+                      ),
+                  ] else if (current == null) ...[
+                    Text(
+                      t('Общий прогресс', 'Overall progress'),
+                      style: const TextStyle(
+                        fontFamily: 'monospace',
+                        color: Color(0xffb6ab98),
+                      ),
+                    ),
+                    const SizedBox(height: 18),
+                    for (final f in children[null] ?? const <Folder>[])
+                      folderTile(f, children, byFolder),
+                    if (ids == null) ...[
+                      TextButton.icon(
+                        onPressed: () => edit(createFolder: true),
+                        icon: const Icon(Icons.add),
+                        label: Text(t('Новая папка', 'New folder')),
+                      ),
+                      const Divider(),
+                      ListTile(
+                        leading: Icon(Icons.input, color: amber),
+                        title: Text(t('Импорт JSON', 'Import JSON')),
+                        onTap: importJson,
+                      ),
+                      ListTile(
+                        leading: Icon(Icons.output, color: amber),
+                        title: Text(t('Экспорт JSON', 'Export JSON')),
+                        onTap: () => export(),
+                      ),
+                      ListTile(
+                        leading: const Icon(Icons.delete_outline),
+                        title: Text(t('Корзина', 'Trash')),
+                        onTap: () => setState(() => bin = true),
+                      ),
+                    ],
+                  ] else ...[
+                    for (final f in children[current.id] ?? const <Folder>[])
+                      folderTile(f, children, byFolder),
+                    for (final x in byFolder[current.id] ?? const <Exercise>[])
+                      exerciseTile(x),
+                    if (ids == null) ...[
+                      TextButton.icon(
+                        onPressed: () => edit(createFolder: true),
+                        icon: const Icon(Icons.create_new_folder_outlined),
+                        label: Text(t('Новая папка', 'New folder')),
+                      ),
+                      TextButton.icon(
+                        onPressed: () => edit(),
+                        icon: const Icon(Icons.add),
+                        label: Text(t('Новое упражнение', 'New exercise')),
+                      ),
+                      TextButton.icon(
+                        onPressed: () => export(current),
+                        icon: const Icon(Icons.output),
+                        label: Text(t('Экспорт JSON', 'Export JSON')),
+                      ),
+                    ],
+                  ],
+                ],
               ),
-              if (deleted.isEmpty) Text(t('Корзина пуста', 'Trash is empty')),
-              for (final e in deleted.entries)
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: Text(e.value),
-                  trailing: IconButton(
-                    onPressed: () => s.restore(e.key),
-                    icon: const Icon(Icons.restore),
-                    tooltip: t('Восстановить', 'Restore'),
-                  ),
-                ),
-            ] else if (current == null) ...[
-              Text(
-                t('Общий прогресс', 'Overall progress'),
-                style: const TextStyle(
-                  fontFamily: 'monospace',
-                  color: Color(0xffb6ab98),
-                ),
-              ),
-              const SizedBox(height: 18),
-              for (final f in children[null] ?? const <Folder>[])
-                folderTile(f, children, byFolder),
-              TextButton.icon(
-                onPressed: () => edit(createFolder: true),
-                icon: const Icon(Icons.add),
-                label: Text(t('Новая папка', 'New folder')),
-              ),
-              const Divider(),
-              ListTile(
-                leading: Icon(Icons.input, color: amber),
-                title: Text(t('Импорт JSON', 'Import JSON')),
-                onTap: importJson,
-              ),
-              ListTile(
-                leading: Icon(Icons.output, color: amber),
-                title: Text(t('Экспорт JSON', 'Export JSON')),
-                onTap: () => export(),
-              ),
-              ListTile(
-                leading: const Icon(Icons.delete_outline),
-                title: Text(t('Корзина', 'Trash')),
-                onTap: () => setState(() => bin = true),
-              ),
-            ] else ...[
-              Text(current.name, style: Theme.of(context).textTheme.titleLarge),
-              const SizedBox(height: 14),
-              for (final f in children[current.id] ?? const <Folder>[])
-                folderTile(f, children, byFolder),
-              for (final x in byFolder[current.id] ?? const <Exercise>[])
-                exerciseTile(x),
-              TextButton.icon(
-                onPressed: () => edit(createFolder: true),
-                icon: const Icon(Icons.create_new_folder_outlined),
-                label: Text(t('Новая папка', 'New folder')),
-              ),
-              TextButton.icon(
-                onPressed: () => edit(),
-                icon: const Icon(Icons.add),
-                label: Text(t('Новое упражнение', 'New exercise')),
-              ),
-              TextButton.icon(
-                onPressed: () => export(current),
-                icon: const Icon(Icons.output),
-                label: Text(t('Экспорт JSON', 'Export JSON')),
-              ),
-            ],
+            ),
           ],
         ),
       );

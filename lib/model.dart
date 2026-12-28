@@ -197,22 +197,61 @@ class Store extends ChangeNotifier {
   }
 
   bool visible(Exercise x) => !x.deleted && folderVisible(x.folderId);
-  void moveFolder(String id, String? parentId) {
-    _check(folderVisible(id), 'folder');
-    final f = folder(id);
-    if (f.parentId == parentId) return;
+  List<Folder> folderTrail(String id) {
+    final byId = {for (final f in folders) f.id: f};
+    final path = <Folder>[];
+    String? current = id;
+    while (current != null) {
+      final item = byId[current];
+      if (item == null || path.length >= folders.length) {
+        throw const FormatException('Invalid path');
+      }
+      path.add(item);
+      current = item.parentId;
+    }
+    return path.reversed.toList();
+  }
+
+  void moveFolder(String id, String? parentId) => moveItems({id}, parentId);
+
+  // Validate the entire selection before changing even one parent.
+  void moveItems(Set<String> ids, String? parentId) {
+    _check(ids.isNotEmpty, 'selection');
+    if (parentId != null) {
+      _check(
+        folderVisible(parentId) &&
+            !folderTrail(parentId).any((f) => ids.contains(f.id)),
+        'parent',
+      );
+    }
+    final groups = folders.where((f) => ids.contains(f.id)).toList();
+    final items = exercises.where((x) => ids.contains(x.id)).toList();
     _check(
-      parentId == null ||
-          folderVisible(parentId) && !subtree(id).contains(parentId),
-      'parent',
+      groups.length + items.length == ids.length &&
+          (parentId != null || items.isEmpty),
+      'selection',
     );
-    _check(
-      !folders.any(
-        (other) => other.parentId == parentId && other.name == f.name,
-      ),
-      'duplicate folder',
-    );
-    f.parentId = parentId;
+    final names = {
+      for (final f in folders)
+        if (!f.deleted && f.parentId == parentId && !ids.contains(f.id)) f.name,
+    };
+    final titles = {
+      for (final x in exercises)
+        if (!x.deleted && x.folderId == parentId && !ids.contains(x.id))
+          x.title,
+    };
+    for (final f in groups) {
+      _check(folderVisible(f.id) && names.add(f.name), 'duplicate folder');
+    }
+    for (final x in items) {
+      _check(visible(x) && titles.add(x.title), 'duplicate exercise');
+    }
+    for (final f in groups) {
+      f.parentId = parentId;
+    }
+    for (final x in items) {
+      x.folderId = parentId!;
+    }
     changed();
   }
 
@@ -230,7 +269,10 @@ class Store extends ChangeNotifier {
     final f = Folder(name: _name(name), parentId: parentId);
     _check(
       !folders.any(
-        (other) => other.parentId == parentId && other.name == f.name,
+        (other) =>
+            !other.deleted &&
+            other.parentId == parentId &&
+            other.name == f.name,
       ),
       'duplicate folder',
     );
@@ -250,7 +292,10 @@ class Store extends ChangeNotifier {
     _check(_goal(goal) && _goal(totalGoal), 'goal');
     _check(
       !exercises.any(
-        (other) => other.folderId == folderId && other.title == x.title,
+        (other) =>
+            !other.deleted &&
+            other.folderId == folderId &&
+            other.title == x.title,
       ),
       'duplicate exercise',
     );
@@ -290,12 +335,75 @@ class Store extends ChangeNotifier {
     changed();
   }
 
+  String _restoredName(
+    String name,
+    Set<String> used,
+    Map<String, dynamic> extra,
+  ) {
+    if (!used.contains(name)) return name;
+    extra.remove('_fcSourceName');
+    for (var i = 2; ; i++) {
+      final suffix = ' ($i)';
+      final candidate =
+          String.fromCharCodes(name.runes.take(80 - suffix.length))
+              .trimRight() +
+          suffix;
+      if (!used.contains(candidate)) return candidate;
+    }
+  }
+
   void restore(String id) {
     if (folders.any((f) => f.id == id)) {
-      folder(id).deleted = false;
+      final item = folder(id);
+      if (!item.deleted) return;
+      item.name = _restoredName(item.name, {
+        for (final f in folders)
+          if (!f.deleted && f.parentId == item.parentId) f.name,
+      }, item.extra);
+      item.deleted = false;
     } else {
-      exercise(id).deleted = false;
+      final item = exercise(id);
+      if (!item.deleted) return;
+      item.title = _restoredName(item.title, {
+        for (final x in exercises)
+          if (!x.deleted && x.folderId == item.folderId) x.title,
+      }, item.extra);
+      item.deleted = false;
     }
+    changed();
+  }
+
+  void emptyTrash() {
+    final removed = {
+      for (final x in exercises)
+        if (!visible(x)) x.id,
+    };
+    final branches = {
+      for (final f in folders)
+        if (!folderVisible(f.id)) f.id,
+    };
+    if (removed.isEmpty && branches.isEmpty) return;
+    folders.removeWhere((f) => branches.contains(f.id));
+    exercises.removeWhere((x) => removed.contains(x.id));
+    for (final x in exercises) {
+      x.links.removeWhere(removed.contains);
+    }
+    for (final plan in plans.values) {
+      plan.removeWhere(removed.contains);
+    }
+    // Replace the log, never mutate one held by a queued SQLite write.
+    events = [
+      for (final e in events)
+        if (!removed.contains(e.source))
+          CounterEvent(
+            e.at,
+            e.day,
+            e.source,
+            e.targets.where((key) => !removed.contains(key)),
+            e.delta,
+            edit: e.edit,
+          ),
+    ];
     changed();
   }
 
@@ -481,7 +589,11 @@ class Store extends ChangeNotifier {
     final ids = RegExp(r'^[a-zA-Z0-9._:-]{1,128}$');
     bool newId(String id) => ids.hasMatch(id) && unique.add(id);
     for (final f in folders) {
-      _check(newId(f.id) && names.add((f.parentId, _name(f.name))), 'folder');
+      final name = _name(f.name);
+      _check(
+        newId(f.id) && (f.deleted || names.add((f.parentId, name))),
+        'folder',
+      );
     }
     _children = null;
     _visibleFolders = null;
@@ -489,10 +601,11 @@ class Store extends ChangeNotifier {
     final parents = unique.toSet(), keys = exercises.map((x) => x.id).toSet();
     final incoming = {for (final id in keys) id: 0};
     for (final x in exercises) {
+      final title = _name(x.title);
       _check(
         newId(x.id) &&
             parents.contains(x.folderId) &&
-            titles.add((x.folderId, _name(x.title))),
+            (x.deleted || titles.add((x.folderId, title))),
         'exercise',
       );
       _check(

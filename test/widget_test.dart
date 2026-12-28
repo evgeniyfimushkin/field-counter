@@ -5,6 +5,53 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  testWidgets('A short path stays readable in day, Orbit and stats', (
+    tester,
+  ) async {
+    final s = Store()..autoCheck = false;
+    final a = s.addFolder('A');
+    final b = s.addFolder('B', parentId: a.id);
+    final x = s.addExercise(b.id, 'Press', 10, 10);
+    s.toggle(x.id);
+    s.step(x.id, 1);
+    await tester.pumpWidget(FieldCounter(store: s));
+    await tester.pumpAndSettle();
+    expect(find.text('A › B'), findsOneWidget);
+    await tester.tap(find.text('Press'));
+    await tester.pumpAndSettle();
+    expect(find.text('A › B'), findsOneWidget);
+    await tester.tap(find.text('День').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Итоги'));
+    await tester.pumpAndSettle();
+    expect(find.text('A › B'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+  testWidgets('Deep path opens independently of the day counter', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 680);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final s = Store()
+      ..autoCheck = false
+      ..english = true;
+    var f = s.addFolder('Book');
+    for (var i = 1; i <= 5; i++) {
+      f = s.addFolder('Unit $i', parentId: f.id);
+    }
+    final x = s.addExercise(f.id, 'Practice', 10, 10);
+    s.toggle(x.id);
+    await tester.pumpWidget(FieldCounter(store: s));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Book'));
+    await tester.pumpAndSettle();
+    expect(find.text('Folder path'), findsOneWidget);
+    expect(find.text('Unit 3'), findsOneWidget);
+    expect(find.byType(OrbitPage), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets(
     'previous days count towards the single goal and cannot be subtracted today',
     (tester) async {

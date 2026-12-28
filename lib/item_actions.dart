@@ -11,7 +11,6 @@ Future<void> editItemDetails(
   bool createFolder = false,
   Exercise? exercise,
   ValueChanged<String>? onFolderCreated,
-  VoidCallback? onAdded,
 }) async {
   String t(String ru, String en) => s.english ? en : ru;
   final group = folder != null || createFolder;
@@ -57,20 +56,22 @@ Future<void> editItemDetails(
                     final duplicate = group
                         ? s.folders.any(
                             (f) =>
+                                !f.deleted &&
                                 f.id != folder?.id &&
                                 f.parentId == parentId &&
                                 f.name == text,
                           )
                         : s.exercises.any(
                             (x) =>
+                                !x.deleted &&
                                 x.id != exercise?.id &&
                                 x.folderId == folderId &&
                                 x.title == text,
                           );
                     return duplicate
                         ? t(
-                            'Уже существует. Проверьте и корзину.',
-                            'Already exists. Check trash too.',
+                            'Это имя уже занято в этой папке.',
+                            'Name already in use in this folder.',
                           )
                         : null;
                   },
@@ -114,10 +115,7 @@ Future<void> editItemDetails(
                   },
                   child: Text(
                     !group && exercise == null
-                        ? t(
-                            'Создать и добавить на сегодня',
-                            'Create and add to today',
-                          )
+                        ? t('Создать', 'Create')
                         : t('Сохранить', 'Save'),
                   ),
                 ),
@@ -147,12 +145,7 @@ Future<void> editItemDetails(
         ..description = desc.text.trim()
         ..goal = item.totalGoal == target ? item.goal : target
         ..totalGoal = target;
-      if (exercise == null) {
-        s.toggle(item.id);
-        onAdded?.call();
-      } else {
-        s.changed();
-      }
+      s.changed();
     }
   }
   await route.completed;

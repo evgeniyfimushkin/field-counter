@@ -1,6 +1,6 @@
 # ADR 0013. Дерево папок
 
-**Статус** — Принято. Дополняет [ADR 0003](0003-json-versioning.md), [ADR 0010](0010-identity.md) и [ADR 0012](0012-trash-reset.md).
+**Статус** — Принято. Правило занятости имён в корзине заменено [ADR 0014](0014-library-organization.md). Дополняет [ADR 0003](0003-json-versioning.md), [ADR 0010](0010-identity.md) и [ADR 0012](0012-trash-reset.md).
 
 ## Контекст
 
